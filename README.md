@@ -20,6 +20,24 @@ This project decouples human analytical interfaces (Streamlit, React, Web Dashbo
 | **RevistasLATAM** | `services/revistaslatam` | `8013` | Scientific journal editorial evaluation, Latindex 2.0 audit, Diamond/Gold OA |
 | **Topics** | `services/topics` | `8014` | Research Fronts detection (Leiden CPM), Longitudinal AMI Alluvial Lineages, Geopolitics |
 | **OpenAlex Local** | `services/openalex` | `8015` | High-speed MCP gateway over ClickHouse columnar database (569M works, 337M authors) |
+| **OpenProject** | `services/openproject` | `stdio` | Project & work-package management MCP gateway (`openproject-pm-gateway`) |
+
+---
+
+## 🧠 Autonomous Agent Skills (`.agents/skills/` — 35 Skills + 5 Deliverable Templates)
+
+The repository bundles **40 standardized skills & templates** following the *Workspace-First (`./corpus.parquet`)* architecture, covering clean-room harvesting (`openalex-harvester`, `scopus-harvester`, `pubmed-harvester`, `arxiv-harvester`, `semantic-scholar-harvester`, `open-access-pdf-downloader`, `openalex-mexico-clickhouse`), hybrid field delineation, scientometric indicators (`tlachia-metrics-engine`), network & research fronts analysis (`bibliometric-network-analyst`, `topics-research-fronts-intelligence`), editorial intelligence (`revistaslatam-indicators-engine`, `journal-editorial-intelligence`), and Kohonen SOM topological modeling (`som-methodological-expert`, `som-trajectory-mapping`, `neural-longitudinal-mapping`).
+
+### Featured Workflow: `hybrid-field-delineation` (Phase 0 → 5)
+End-to-end multilingual field delineation supporting OpenAlex/WoS/Scopus/PubMed clean-room exports and local ClickHouse precomputed embeddings, with both `classic_hybrid` and `v3_semantic` (semantic embeddings + multi-resolution Leiden + Cluster Canary LLM triage via C3 UNAM `gpt-oss-120b` or local OpenAI-compatible servers):
+```bash
+python .agents/skills/hybrid-field-delineation/scripts/00_build_strategy.py --workdir . --topic-en "Pulmonology" --topic-es "Neumología" --year-from 2014 --year-to 2025
+python .agents/skills/hybrid-field-delineation/scripts/01_ingest_enrich.py --workdir . --openalex-cleanroom clickhouse --precomputed-embed-col embedding_qwen
+python .agents/skills/hybrid-field-delineation/scripts/02_seeds_rrf.py --workdir .
+python .agents/skills/hybrid-field-delineation/scripts/03_manifold_leiden.py --workdir . --triage-mode v3_semantic --canary-policy fast_gate
+python .agents/skills/hybrid-field-delineation/scripts/04_judge_snowball.py --workdir . --judge-mode local_llm --max-llm-docs 250000
+python .agents/skills/hybrid-field-delineation/scripts/05_audit_and_canonicalize.py --workdir .
+```
 
 ---
 
@@ -64,7 +82,8 @@ Register the SSE endpoints (`http://<SERVER_IP>:8010/sse` through `8015/sse`) us
 ---
 
 ## 📚 Documentation & User Manuals
-- **[Practical Skills Invocation Guide & Examples (39 Skills + 5 Templates)](docs/guia_uso_skills_ejemplos.md)** (How to trigger every skill, slash command pairings including `/goal` & `/teamwork`, plus Basic and Exhaustive copy-paste prompts)
+- **[Practical Skills Invocation Guide & Examples (35 Skills + 5 Templates)](docs/guia_uso_skills_ejemplos.md)** (How to trigger every skill, slash command pairings including `/goal` & `/teamwork`, plus Basic and Exhaustive copy-paste prompts)
+- **[Ecosystem Skills Reference](docs/documentacion_skills_ecosistema.md)** & **[Scientific Skill Design Standard](docs/estandar_diseno_skills_cientificas.md)**
 - **[Master User Manual for Google Antigravity & Gemini](docs/antigravity_gemini_manual.md)** (Setup, basic vs. advanced GPU mode, slash commands `/plan`, `/boost`, `/goal`, `/teamwork`, Full Evidence-First, and 5 master templates)
 - **[Master User Manual for Anthropic Claude](docs/claude_manual.md)** (Claude Code CLI, Claude Desktop, Extended Thinking, parallel subagents, Full Evidence-First, and 5 master templates)
 - **[Master User Manual for OpenAI ChatGPT](docs/chatgpt_manual.md)** (Code Interpreter, Canvas, reasoning models `o1`/`o3-mini`, Codex staged swarm, Custom GPTs, and 5 master templates)
