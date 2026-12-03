@@ -9,19 +9,23 @@ import argparse
 import importlib.util
 import json
 import math
+import re
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import igraph as ig
 import leidenalg
 import numpy as np
 import pandas as pd
+import requests
 import umap
 from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 from sklearn.neighbors import NearestNeighbors
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common_io import load_or_create_config, phase_dir, resolve_workdir
+from common_io import load_env_vars, load_or_create_config, phase_dir, probe_llm_endpoint, resolve_llm_credentials, resolve_workdir
 
 SPANISH_STOPWORDS = {
     "de", "la", "que", "el", "en", "y", "a", "los", "del", "se", "las", "por", "un", "para",
@@ -249,6 +253,219 @@ def triage_clusters_and_rescue(df: pd.DataFrame, cfg: dict) -> tuple[pd.DataFram
     return df, pd.DataFrame(cards)
 
 
+def triage_v3_semantic_canary(
+    df: pd.DataFrame,
+    cfg: dict,
+    wd: Path,
+    canary_policy: str = "fast_gate",
+    canary_k_mode: str = "adaptive",
+    green_logreg_floor: float = 0.20,
+    llm_base_url: str | None = None,
+    llm_model: str | None = None,
+    concurrency: int = 0,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """V3-Semantic triage: pure semantic logreg_prob + Leiden clusters + live Cluster Canary gate (with offline ClusterOrP65 fallback)."""
+    if llm_base_url:
+        cfg.setdefault("endpoints", {})["llm_base_url"] = llm_base_url
+    if llm_model:
+        cfg.setdefault("endpoints", {})["llm_model"] = llm_model
+    env = load_env_vars(wd, cfg)
+    llm_url, api_key, model_lbl, auto_conc = resolve_llm_credentials(cfg, env)
+    eff_conc = concurrency if concurrency > 0 else auto_conc
+
+    f0_dir = phase_dir(wd, "fase0_estrategia")
+    f4_dir = phase_dir(wd, "fase4_llm_snowball")
+    facets_init = json.loads((f0_dir / "facets_init.json").read_text(encoding="utf-8")) if (f0_dir / "facets_init.json").exists() else {}
+
+    spec = importlib.util.spec_from_file_location("judge04", Path(__file__).resolve().parent / "04_judge_snowball.py")
+    assert spec and spec.loader
+    judge04 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(judge04)
+    sys_p = judge04.build_dynamic_judge_prompt(cfg, facets_init)
+
+    cache_path = f4_dir / "cache_canary_leiden.jsonl"
+    cached: dict[str, dict[str, str]] = {}
+    if cache_path.exists():
+        for ln in cache_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if ln.strip():
+                try:
+                    o = json.loads(ln)
+                    cached[o["work_uid"]] = o
+                except Exception:
+                    pass
+
+    rng = np.random.default_rng(42)
+    labels = df["leiden_cluster"].values
+    canary_indices_by_cid: dict[int, list[int]] = {}
+    pending_idx: list[int] = []
+    for cid in sorted(np.unique(labels)):
+        c_idx = np.where(labels == cid)[0]
+        if canary_k_mode == "adaptive":
+            k_target = min(12, max(6, int(round(2.0 * math.log2(max(2, len(c_idx)))))))
+        else:
+            k_target = 6
+        k = min(k_target, len(c_idx))
+        picked = rng.choice(c_idx, size=k, replace=False).tolist() if k < len(c_idx) else c_idx.tolist()
+        canary_indices_by_cid[int(cid)] = [int(i) for i in picked]
+        for i in picked:
+            if df.at[int(i), "work_uid"] not in cached:
+                pending_idx.append(int(i))
+
+    offline_fallback = False
+    if pending_idx and not probe_llm_endpoint(llm_url, api_key):
+        print("   [V3 Offline Fallback] LLM endpoint unreachable/unconfigured; applying pure semantic ClusterOrP65 triage instead of fake EXCLUDE fallbacks.", flush=True)
+        offline_fallback = True
+    elif pending_idx:
+        url = llm_url.rstrip("/") + "/chat/completions"
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
+        has_auth_kw = "author_keywords" in df.columns
+
+        def _parse(raw_txt: str, target_uids: list[str]) -> dict[str, dict[str, str]]:
+            txt = re.sub(r"<think>.*?</think>", "", raw_txt or "", flags=re.DOTALL).strip()
+            txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", txt, flags=re.IGNORECASE | re.DOTALL).strip()
+            m = re.search(r"\{.*\}", txt, flags=re.DOTALL)
+            if m:
+                try:
+                    parsed = json.loads(m.group(0))
+                    if isinstance(parsed, dict):
+                        decs = parsed.get("decisions", parsed)
+                        if isinstance(decs, dict) and any(u in decs for u in target_uids):
+                            return decs
+                except Exception:
+                    pass
+            salvaged: dict[str, dict[str, str]] = {}
+            for uid in target_uids:
+                pat = re.compile(rf'"{re.escape(uid)}"\s*:\s*\{{[^}}]*?"label"\s*:\s*"(INCLUDE_CORE|INCLUDE_PERIPHERY|EXCLUDE)"(?:[^}}]*?"reason"\s*:\s*"([^"]*)")?', re.IGNORECASE)
+                hit = pat.search(txt)
+                if hit:
+                    salvaged[uid] = {"label": hit.group(1).upper(), "reason": (hit.group(2) or "regex_salvaged")[:160]}
+            return salvaged
+
+        def _query_batch(bidx: list[int]) -> dict[str, dict[str, str]]:
+            if not bidx:
+                return {}
+            items = []
+            for i in bidx:
+                kw_val = str(df.at[i, "author_keywords"] or "").strip() if has_auth_kw else ""
+                if not kw_val:
+                    kw_val = str(df.at[i, "keywords"] or "").strip()
+                items.append({
+                    "work_uid": df.at[i, "work_uid"],
+                    "title": str(df.at[i, "title"])[:260],
+                    "venue": str(df.at[i, "source_venue"])[:100],
+                    "topic": str(df.at[i, "topic"])[:100],
+                    "keywords": kw_val[:150],
+                    "abstract": str(df.at[i, "abstract_final"] or "")[:750] or "[NO ABSTRACT]",
+                })
+            uids = [it["work_uid"] for it in items]
+            payload: dict[str, object] = {
+                "model": model_lbl,
+                "temperature": 0.0,
+                "max_tokens": max(700, 260 * len(bidx)),
+                "messages": [{"role": "system", "content": sys_p}, {"role": "user", "content": json.dumps(items, ensure_ascii=False)}],
+            }
+            if "gpt-oss" in model_lbl.lower():
+                payload["reasoning_effort"] = "low"
+            for att in range(3):
+                try:
+                    resp = requests.post(url, headers=headers, json=payload, timeout=90)
+                    if resp.status_code == 200:
+                        decs = _parse(resp.json()["choices"][0]["message"].get("content") or "", uids)
+                        if decs and (len(decs) >= len(bidx) or len(bidx) == 1):
+                            return decs
+                except Exception:
+                    time.sleep(0.5 * (att + 1))
+            if len(bidx) > 1:
+                mid = len(bidx) // 2
+                left = _query_batch(bidx[:mid])
+                left.update(_query_batch(bidx[mid:]))
+                return left
+            return {}
+
+        batches = [pending_idx[s : s + 5] for s in range(0, len(pending_idx), 5)]
+        print(f"   [V3 Canary] Evaluating {len(pending_idx)} cluster canary docs via {model_lbl} (conc={eff_conc})...", flush=True)
+        with cache_path.open("a", encoding="utf-8") as fout:
+            with ThreadPoolExecutor(max_workers=eff_conc) as ex:
+                futs = {ex.submit(_query_batch, b): b for b in batches}
+                for fut in as_completed(futs):
+                    bidx = futs[fut]
+                    decs = fut.result()
+                    for i in bidx:
+                        uid = df.at[i, "work_uid"]
+                        d = decs.get(uid, {}) if isinstance(decs, dict) else {}
+                        if isinstance(d, str):
+                            d = {"label": d.strip(), "reason": "str_label"}
+                        lbl = str(d.get("label", "")).upper().strip() if isinstance(d, dict) else ""
+                        ok = lbl in ("INCLUDE_CORE", "INCLUDE_PERIPHERY", "EXCLUDE")
+                        rec = {
+                            "work_uid": uid,
+                            "label": lbl if ok else "EXCLUDE",
+                            "reason": str(d.get("reason", "canary_fallback") if ok else "canary_fallback")[:180],
+                            "judge": model_lbl if ok else "canary_fallback",
+                        }
+                        cached[uid] = rec
+                        fout.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                    fout.flush()
+
+    kw_map = extract_cluster_keywords(df["title"], labels)
+    cl_med_map = df.groupby("leiden_cluster")["logreg_prob"].median().to_dict()
+    canary_rate_map: dict[int, float] = {}
+    cards: list[dict[str, object]] = []
+    for cid in sorted(np.unique(labels)):
+        cid_i = int(cid)
+        picked = canary_indices_by_cid[cid_i]
+        sub = df[labels == cid]
+        med_lr = float(cl_med_map[cid_i])
+        if offline_fallback:
+            n_pos = 0
+            rate = float("nan")
+            z_init = "ZONA_VERDE" if med_lr >= 0.50 else ("ZONA_ROJA" if med_lr < 0.35 else "ZONA_GRIS")
+        else:
+            n_pos = sum(1 for i in picked if cached.get(df.at[i, "work_uid"], {}).get("label") in ("INCLUDE_CORE", "INCLUDE_PERIPHERY"))
+            rate = n_pos / max(1, len(picked))
+            z_init = "ZONA_VERDE" if rate >= 0.80 else ("ZONA_ROJA" if rate == 0.0 and med_lr < 0.50 else "ZONA_GRIS")
+        canary_rate_map[cid_i] = rate
+        cards.append({
+            "leiden_cluster": cid_i,
+            "zona_inicial": z_init,
+            "n_docs": int(len(sub)),
+            "canary_n": 0 if offline_fallback else len(picked),
+            "canary_pos": n_pos,
+            "cluster_canary_rate": None if offline_fallback else round(rate, 4),
+            "median_logreg_prob": round(med_lr, 4),
+            "median_margin": round(float(sub["margin_score"].median()), 4),
+            "pct_title_free_hits": round(float((sub["title_free_hits"] >= 1).mean() * 100.0), 1) if "title_free_hits" in sub.columns else 0.0,
+            "pct_pure_venue": round(float(sub["pure_venue_flag"].mean() * 100.0), 1) if "pure_venue_flag" in sub.columns else 0.0,
+            "median_rrf": round(float(sub["rrf_score"].median()), 6) if "rrf_score" in sub.columns else 0.0,
+            "top_topics": json.dumps(sub["topic"].replace("", pd.NA).dropna().value_counts().head(3).to_dict(), ensure_ascii=False),
+            "c_tfidf_terms": kw_map.get(cid_i, ""),
+        })
+
+    df["seed_role_cluster_aware"] = df["seed_role"].astype(str)
+    df["cl_med_logreg"] = df["leiden_cluster"].map(cl_med_map).astype(float)
+    df["cluster_canary_rate"] = df["leiden_cluster"].map(canary_rate_map).astype(float)
+    df["red_outlier_rescued"] = False
+
+    lr = df["logreg_prob"].fillna(0.0).to_numpy()
+    cr = df["cluster_canary_rate"].to_numpy()
+    cl_lr = df["cl_med_logreg"].to_numpy()
+    lr_floor = float(green_logreg_floor)
+    if offline_fallback:
+        green_m = (cl_lr >= 0.50) | (lr >= 0.65)
+        red_m = (~green_m) & (cl_lr < 0.35) & (lr < 0.35)
+    elif canary_policy == "balanced":
+        green_m = (cr >= 0.83) & (lr >= lr_floor)
+        red_m = (~green_m) & (cr == 0.0) & (cl_lr < 0.35) & (lr < 0.45)
+    else:
+        green_m = (cr >= 0.80) & (lr >= lr_floor)
+        red_m = (~green_m) & (((cr == 0.0) & (lr < 0.50)) | ((cr < 0.33) & (lr < 0.12)))
+
+    zonas = np.where(green_m, "ZONA_VERDE", np.where(red_m, "ZONA_ROJA", "ZONA_GRIS"))
+    df["zona_cluster"] = zonas
+    df["zona_triaje"] = zonas
+    return df, pd.DataFrame(cards)
+
+
 def write_manifold_figures(df: pd.DataFrame, out_html: Path, d_id: int) -> None:
     zone_map = {"ZONA_VERDE": "GREEN ZONE", "ZONA_GRIS": "GRAY ZONE", "ZONA_ROJA": "RED ZONE"}
     df_p = df.copy()
@@ -265,7 +482,31 @@ def write_manifold_figures(df: pd.DataFrame, out_html: Path, d_id: int) -> None:
             opacity=0.65, width=1200, height=780,
         )
         fig.update_traces(marker={"size": 4})
-        fig.write_html(str(out_html), include_plotlyjs="cdn")
+        plot_frag = fig.to_html(full_html=False, include_plotlyjs="cdn")
+        wrapped_manifold = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Phase 3: UMAP(d_ID={d_id}D -> 2D) Manifold &amp; 3-Zone Triage</title>
+  <style>
+    body {{ margin: 0; padding: 24px 32px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f8fafc; color: #0f172a; line-height: 1.5; }}
+    .header-bar {{ background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%); color: #fff; padding: 20px 24px; border-radius: 12px; margin-bottom: 16px; }}
+    .header-bar h1 {{ margin: 0 0 6px 0; font-size: 1.35rem; }}
+    .header-desc {{ margin: 8px 0 0 0; color: #e2e8f0; font-size: 0.88rem; line-height: 1.5; }}
+    .guide {{ background: #ffffff; border: 1px solid #e2e8f0; border-left: 4px solid #0284c7; border-radius: 8px; padding: 11px 14px; margin-bottom: 16px; font-size: 0.84rem; color: #334155; }}
+    .card {{ background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; }}
+  </style>
+</head>
+<body>
+  <div class="header-bar">
+    <h1>Phase 3: Hierarchical UMAP({d_id}D &rarr; 2D) Manifold &amp; Leiden 3-Zone Triage</h1>
+    <div class="header-desc">Interactive semantic landscape built by estimating the intrinsic manifold dimension (d_ID={d_id}D), clustering in d_ID via Leiden (0% orphans), and projecting the exact manifold structure into 2D for visual inspection.</div>
+  </div>
+  <div class="guide"><strong>How to read:</strong> <strong>GREEN ZONE</strong> islands represent high-purity disciplinary core clusters promoted automatically; <strong>GRAY ZONE</strong> clusters (yellow) contain mixed/interdisciplinary boundaries sent to Phase 4 adjudication; <strong>RED ZONE</strong> islands isolate off-topic homonyms and noise. Click legend items to isolate zones and hover points for title, topic, Leiden cluster, margin score, and capture pathway.</div>
+  <div class="card">{plot_frag}</div>
+</body>
+</html>"""
+        out_html.write_text(wrapped_manifold, encoding="utf-8")
     except Exception as exc:
         print(f"  [Plotly warning] {exc}")
     try:
@@ -291,6 +532,13 @@ def main() -> None:
     parser.add_argument("--workdir", type=str, default=".")
     parser.add_argument("--config", type=str, default=None)
     parser.add_argument("--reuse-umap", action="store_true")
+    parser.add_argument("--triage-mode", choices=["v3_semantic", "classic_hybrid"], default="v3_semantic")
+    parser.add_argument("--canary-policy", choices=["fast_gate", "balanced"], default="fast_gate")
+    parser.add_argument("--canary-k-mode", choices=["adaptive", "fixed6"], default="adaptive", help="adaptive: k in [6, 12] scaled by log2(|C|); fixed6: k=min(6, |C|)")
+    parser.add_argument("--green-logreg-floor", type=float, default=0.20, help="Individual OOF logreg_prob floor for direct GREEN_ZONE promotion (default 0.20; 0.0 disables guard)")
+    parser.add_argument("--llm-base-url", type=str, default=None)
+    parser.add_argument("--llm-model", type=str, default=None)
+    parser.add_argument("--concurrency", type=int, default=0)
     args = parser.parse_args()
 
     wd = resolve_workdir(args.workdir)
@@ -328,12 +576,27 @@ def main() -> None:
     df["leiden_cluster"] = labels
     gamma_df.to_csv(out_dir / "leiden_multigamma_selection.csv", index=False)
 
-    df, cards_df = triage_clusters_and_rescue(df, cfg)
+    if args.triage_mode == "v3_semantic":
+        df, cards_df = triage_v3_semantic_canary(
+            df, cfg, wd,
+            canary_policy=args.canary_policy,
+            canary_k_mode=args.canary_k_mode,
+            green_logreg_floor=args.green_logreg_floor,
+            llm_base_url=args.llm_base_url,
+            llm_model=args.llm_model,
+            concurrency=args.concurrency,
+        )
+    else:
+        df, cards_df = triage_clusters_and_rescue(df, cfg)
     cards_df.to_csv(out_dir / "leiden_cluster_cards.csv", index=False)
     df.to_parquet(out_dir / "corpus_triaged_leiden.parquet", index=False)
     write_manifold_figures(df, rep_dir / "fase3_manifold_zones.html", d_id)
 
     summary = {
+        "triage_mode": args.triage_mode,
+        "canary_policy": args.canary_policy if args.triage_mode == "v3_semantic" else None,
+        "canary_k_mode": args.canary_k_mode if args.triage_mode == "v3_semantic" else None,
+        "green_logreg_floor": args.green_logreg_floor if args.triage_mode == "v3_semantic" else None,
         "intrinsic_dimension": id_stats,
         "best_gamma": best_gamma,
         "n_clusters": int(len(np.unique(labels))),

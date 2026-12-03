@@ -24,7 +24,7 @@ import pandas as pd
 from sklearn.feature_extraction.text import CountVectorizer, ENGLISH_STOP_WORDS
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common_io import filter_safe_homonyms, load_env_vars, load_or_create_config, load_query_validator, phase_dir, resolve_workdir
+from common_io import filter_safe_homonyms, load_env_vars, load_or_create_config, load_query_validator, phase_dir, probe_llm_endpoint, resolve_llm_credentials, resolve_workdir
 
 
 def http_get_json(url: str, timeout: int = 30) -> dict:
@@ -47,38 +47,43 @@ def http_get_json(url: str, timeout: int = 30) -> dict:
 
 
 def llm_endpoint_alive(base_url: str, api_key: str = "") -> bool:
-    try:
-        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-        req = urllib.request.Request(base_url.rstrip("/") + "/models", headers=headers)
-        with urllib.request.urlopen(req, timeout=4) as r:
-            return r.status == 200
-    except Exception:
-        return False
+    return probe_llm_endpoint(base_url, api_key)
 
 
 def llm_chat_json(base_url: str, api_key: str, model: str, system_prompt: str, user_prompt: str) -> dict:
     url = base_url.rstrip("/") + "/chat/completions"
-    payload = {
-        "model": model,
-        "temperature": 0.0,
-        "messages": [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
-    }
-    data = json.dumps(payload).encode("utf-8")
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
-    for attempt in range(3):
-        try:
-            req = urllib.request.Request(url, data=data, headers=headers, method="POST")
-            with urllib.request.urlopen(req, timeout=240) as resp:
-                raw = json.loads(resp.read().decode("utf-8"))
-                msg = raw["choices"][0]["message"]
-                content = (msg.get("content") or "").strip()
-                content = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
-                content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.IGNORECASE | re.DOTALL).strip()
-                m = re.search(r"\{.*\}", content, flags=re.DOTALL)
-                if m:
-                    return json.loads(m.group(0))
-        except Exception:
-            time.sleep(2.0 * (attempt + 1))
+    for attempt in range(2):
+        for use_effort in (True, False):
+            payload: dict[str, Any] = {
+                "model": model,
+                "temperature": 0.0,
+                "max_tokens": 2200,
+                "messages": [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
+            }
+            if use_effort:
+                payload["reasoning_effort"] = "low"
+            data = json.dumps(payload).encode("utf-8")
+            try:
+                req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+                with urllib.request.urlopen(req, timeout=90) as resp:
+                    raw = json.loads(resp.read().decode("utf-8"))
+                    msg = raw["choices"][0]["message"]
+                    content = (msg.get("content") or "").strip()
+                    content = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+                    content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.IGNORECASE | re.DOTALL).strip()
+                    m = re.search(r"\{.*\}", content, flags=re.DOTALL)
+                    if m:
+                        return json.loads(m.group(0))
+                break
+            except urllib.error.HTTPError as he:
+                if he.code == 400 and use_effort:
+                    continue
+                break
+            except Exception:
+                if not use_effort:
+                    break
+        time.sleep(1.5 * (attempt + 1))
     return {}
 
 
@@ -114,8 +119,8 @@ Return JSON with keys:
 - "topic_search_queries": 12-16 short English search phrases (1-2 words each; if the topic has multiple subfields separated by commas or 'and', output separate atomic 1-2 word queries per subfield and NEVER combine 3+ concepts into a single phrase because OpenAlex /topics uses strict AND matching).
 - "anatomical_anchors_en": 4-8 core English anchor phrases/roots identifying the domain when coupled with ambiguous terms.
 - "anatomical_anchors_es": 4-8 core Spanish anchor phrases/roots.
-- "scope_inclusion_criteria": 2-sentence clear inclusion rubric for Phase 4 judging.
-- "scope_exclusion_traps": 2-sentence exclusion rubric describing likely homonyms or adjacent false positives.
+- "scope_inclusion_criteria": 2-sentence inclusive rubric for Phase 4 judging. CRITICAL: If the topic lists multiple subfields or axes separated by commas, '/', or 'and' (e.g., "A, B and C"), treat them as an INCLUSIVE UNION (works centered on A OR B OR C), NEVER as an intersection requiring all subfields simultaneously, and NEVER add a trailing 'provided that' clause tying one subfield to another.
+- "scope_exclusion_traps": 2-sentence exclusion rubric describing likely homonyms or adjacent false positives (NEVER exclude core works of one named subfield just because they do not address the other named subfields).
 - "lexical_homonyms_to_avoid": 6-12 short English/Spanish homonyms from OTHER disciplines (NEVER include core terms or subfields of the target topic).
 - "mesh_root_terms": 3-6 official MeSH headings if biomedical (else empty list []).
 """
@@ -248,12 +253,25 @@ def classify_topics(topics_df: pd.DataFrame, cfg: dict, facets_init: dict, api_k
     )
     decisions: dict[str, tuple[str, str]] = {}
     rows = topics_df.to_dict("records")
-    for start in range(0, len(rows), 25):
-        batch = [{"topic_id": r["topic_id"], "display_name": r["display_name"], "subfield": r["subfield"], "domain": r["domain"], "keywords": r["keywords"][:160]} for r in rows[start : start + 25]]
-        res = llm_chat_json(ep["llm_base_url"], api_key, ep["llm_model"], sys_p, "Classify:\n" + json.dumps(batch, ensure_ascii=False))
-        for it in res.get("items", []):
-            if it.get("topic_id"):
-                decisions[it["topic_id"]] = (it.get("class", "EXCLUDE"), it.get("reason", ""))
+    batches = [
+        [{"topic_id": r["topic_id"], "display_name": r["display_name"], "subfield": r["subfield"], "domain": r["domain"], "keywords": r["keywords"][:160]} for r in rows[start : start + 25]]
+        for start in range(0, len(rows), 25)
+    ]
+    n_workers = min(6, max(1, int(ep.get("_resolved_concurrency") or 1)))
+    if n_workers > 1 and len(batches) > 1:
+        with ThreadPoolExecutor(max_workers=n_workers) as ex:
+            futs = [ex.submit(llm_chat_json, ep["llm_base_url"], api_key, ep["llm_model"], sys_p, "Classify:\n" + json.dumps(b, ensure_ascii=False)) for b in batches]
+            for fut in futs:
+                res = fut.result()
+                for it in res.get("items", []):
+                    if it.get("topic_id"):
+                        decisions[it["topic_id"]] = (it.get("class", "EXCLUDE"), it.get("reason", ""))
+    else:
+        for batch in batches:
+            res = llm_chat_json(ep["llm_base_url"], api_key, ep["llm_model"], sys_p, "Classify:\n" + json.dumps(batch, ensure_ascii=False))
+            for it in res.get("items", []):
+                if it.get("topic_id"):
+                    decisions[it["topic_id"]] = (it.get("class", "EXCLUDE"), it.get("reason", ""))
     topics_df["llm_class"] = [decisions.get(tid, ("EXCLUDE", ""))[0] for tid in topics_df["topic_id"]]
     topics_df["llm_reason"] = [decisions.get(tid, ("EXCLUDE", ""))[1] for tid in topics_df["topic_id"]]
     return topics_df
@@ -883,12 +901,15 @@ def main() -> None:
         embedding_base_url=args.embedding_base_url, embedding_model=args.embedding_model,
     )
     env = load_env_vars(wd, cfg)
-    api_key = env.get("LLM_API_KEY", "lm-studio")
+    llm_url, api_key, llm_model, llm_conc = resolve_llm_credentials(cfg, env)
+    cfg["endpoints"]["llm_base_url"] = llm_url
+    cfg["endpoints"]["llm_model"] = llm_model
+    cfg["endpoints"]["_resolved_concurrency"] = llm_conc
     oa_key = env.get("OPENALEX_API_KEY")
     email = cfg["endpoints"]["openalex_mailto"]
     out_dir = phase_dir(wd, "fase0_estrategia")
 
-    print(f"=== PHASE 0: STRATEGY CONSTRUCTION FOR '{cfg['domain']['seed_topic_en']}' (workdir={wd.name}) ===")
+    print(f"=== PHASE 0: STRATEGY CONSTRUCTION FOR '{cfg['domain']['seed_topic_en']}' (workdir={wd.name}, llm={llm_model}) ===")
     if args.reuse_stage4 and (out_dir / "facets_init.json").exists() and (out_dir / "propuesta_topics_descubiertos.csv").exists():
         facets_init = json.loads((out_dir / "facets_init.json").read_text(encoding="utf-8"))
         topics_curated = pd.read_csv(out_dir / "propuesta_topics_descubiertos.csv")

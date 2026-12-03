@@ -7,7 +7,10 @@ from __future__ import annotations
 import importlib.util
 import os
 import re
+import socket
 import unicodedata
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -81,11 +84,59 @@ def resolve_workdir(workdir: str | None) -> Path:
     return wd
 
 
+_ORIG_GETADDRINFO = socket.getaddrinfo
+_HOST_OVERRIDES: dict[str, str] = {}
+_DNS_HOOK_INSTALLED = False
+
+
+def install_host_overrides(env: dict[str, str] | None = None) -> None:
+    """Installs fallback host->IP resolution from .env (C3_LLM_HOST / C3_LLM_HOST_IP / LLM_EXTRA_HOSTS) when OS DNS lacks internal records."""
+    global _DNS_HOOK_INSTALLED
+    env_d = env or {}
+    c3_ip = env_d.get("C3_LLM_HOST_IP", "").strip()
+    c3_host = env_d.get("C3_LLM_HOST", "").strip()
+    if not c3_host and env_d.get("C3_LLM_BASE_URL_GPT", "").strip():
+        c3_host = (urllib.parse.urlparse(env_d["C3_LLM_BASE_URL_GPT"].strip()).hostname or "").strip()
+    if c3_host and c3_ip:
+        _HOST_OVERRIDES[c3_host] = c3_ip
+    extra = env_d.get("LLM_EXTRA_HOSTS", "").strip()
+    for pair in extra.split(","):
+        if ":" in pair:
+            h, ip = pair.split(":", 1)
+            if h.strip() and ip.strip():
+                _HOST_OVERRIDES[h.strip()] = ip.strip()
+    if not _DNS_HOOK_INSTALLED and _HOST_OVERRIDES:
+        def _patched_getaddrinfo(host, port, *args, **kwargs):
+            try:
+                return _ORIG_GETADDRINFO(host, port, *args, **kwargs)
+            except socket.gaierror:
+                if isinstance(host, str) and host in _HOST_OVERRIDES:
+                    return _ORIG_GETADDRINFO(_HOST_OVERRIDES[host], port, *args, **kwargs)
+                raise
+
+        socket.getaddrinfo = _patched_getaddrinfo
+        _DNS_HOOK_INSTALLED = True
+
+
+def probe_llm_endpoint(base_url: str, api_key: str = "") -> bool:
+    """Returns True if an OpenAI-compatible HTTP endpoint responds HTTP 200 on /models."""
+    if not str(base_url or "").strip():
+        return False
+    try:
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        req = urllib.request.Request(base_url.rstrip("/") + "/models", headers=headers)
+        with urllib.request.urlopen(req, timeout=4) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
 def load_env_vars(workdir: Path, cfg: dict | None = None) -> dict[str, str]:
     env: dict[str, str] = {}
+    repo_root = SKILL_DIR.parent.parent.parent
     search_files = [
         workdir / ".env",
-        SKILL_DIR.parent.parent.parent / ".env",
+        repo_root / ".env",
     ]
     cfg_env = ((cfg or {}).get("endpoints") or {}).get("env_file")
     if cfg_env and Path(cfg_env).exists():
@@ -100,10 +151,107 @@ def load_env_vars(workdir: Path, cfg: dict | None = None) -> dict[str, str]:
                 k, v = ln.split("=", 1)
                 env.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
+    # Sibling stack fallback solely for C3_* credentials when not defined in workspace/.env
+    sibling_c3_env = repo_root.parent / "agentic-data-stack" / ".env"
+    if sibling_c3_env.exists():
+        for line in sibling_c3_env.read_text(encoding="utf-8", errors="ignore").splitlines():
+            ln = line.strip()
+            if not ln or ln.startswith("#") or "=" not in ln:
+                continue
+            k, v = ln.split("=", 1)
+            ks = k.strip()
+            if ks.upper().startswith("C3_"):
+                env.setdefault(ks, v.strip().strip('"').strip("'"))
+
     for k, v in os.environ.items():
         if v:
             env[k] = v
+    install_host_overrides(env)
     return env
+
+
+def resolve_llm_credentials(cfg: dict[str, Any], env: dict[str, str]) -> tuple[str, str, str, int]:
+    """Resolves (base_url, api_key, model_name, concurrency) from explicit config/CLI or .env without hardcoded endpoints."""
+    install_host_overrides(env)
+    ep = cfg.get("endpoints") or {}
+    cfg_url = str(ep.get("llm_base_url") or "").strip()
+    cfg_model = str(ep.get("llm_model") or "").strip()
+
+    c3_url = env.get("C3_LLM_BASE_URL_GPT", "").strip()
+    c3_key = env.get("C3_LLM_API_KEY_GPT", "").strip()
+    c3_model = env.get("C3_LLM_MODEL", "").strip()
+    use_c3_flag = env.get("USE_C3_LLM", "auto").strip().lower()
+
+    local_url = (env.get("LLM_BASE_URL") or env.get("LM_STUDIO_URL") or "").strip()
+    local_key = (env.get("LLM_API_KEY") or env.get("OPENAI_API_KEY") or "lm-studio").strip()
+    local_model = env.get("LLM_MODEL", "").strip()
+
+    is_placeholder_cfg = cfg_url in ("", "http://localhost:1234/v1", "http://127.0.0.1:1234/v1", "http://127.0.0.1:1234/v1/") and cfg_model in ("", "local-model", "openai/default")
+    c3_host = (urllib.parse.urlparse(c3_url).hostname or "").lower() if c3_url else ""
+    points_to_c3 = bool(c3_url and cfg_url.rstrip("/") == c3_url.rstrip("/")) or (bool(c3_host) and c3_host in cfg_url) or (bool(c3_model) and cfg_model == c3_model and bool(c3_url))
+
+    if (points_to_c3 or (is_placeholder_cfg and c3_url and c3_key and use_c3_flag != "false")) and c3_key:
+        target_url = (cfg_url if points_to_c3 and cfg_url else c3_url).rstrip("/")
+        target_model = cfg_model if cfg_model not in ("", "local-model", "openai/default") else c3_model
+        if points_to_c3 or use_c3_flag == "true" or probe_llm_endpoint(target_url, c3_key):
+            base_url, api_key, model = target_url, c3_key, target_model
+        else:
+            base_url = (cfg_url or local_url).rstrip("/")
+            api_key = local_key
+            model = cfg_model if cfg_model not in ("", "local-model", "openai/default") else local_model
+    else:
+        base_url = (cfg_url or local_url).rstrip("/")
+        api_key = local_key
+        model = cfg_model if cfg_model not in ("", "local-model", "openai/default") else local_model
+
+    if base_url and not model and probe_llm_endpoint(base_url, api_key):
+        try:
+            req = urllib.request.Request(base_url + "/models", headers={"Authorization": f"Bearer {api_key}"} if api_key else {})
+            with urllib.request.urlopen(req, timeout=4) as r:
+                import json
+                data = json.loads(r.read().decode("utf-8", errors="ignore")).get("data") or []
+                if data and isinstance(data[0], dict):
+                    model = str(data[0].get("id") or "").strip()
+        except Exception:
+            pass
+
+    cfg_conc = int(ep.get("llm_concurrency") or env.get("LLM_CONCURRENCY") or 0)
+    if cfg_conc > 0:
+        concurrency = cfg_conc
+    elif not base_url:
+        concurrency = 1
+    else:
+        parsed_host = (urllib.parse.urlparse(base_url).hostname or "").lower()
+        is_local_host = parsed_host in ("localhost", "127.0.0.1", "0.0.0.0", "172.17.0.1", "host.docker.internal")
+        concurrency = 1 if is_local_host else 10
+    return base_url, api_key, model, concurrency
+
+
+def resolve_embedding_credentials(cfg: dict[str, Any], env: dict[str, str]) -> tuple[str, str, str, str]:
+    """Resolves (embed_base_url, api_key, embed_model, local_hf_model) prioritizing explicit config then .env."""
+    install_host_overrides(env)
+    ep = cfg.get("endpoints") or {}
+    embed_url = (
+        str(ep.get("embedding_base_url") or "").strip()
+        or env.get("EMBEDDING_BASE_URL", "").strip()
+        or env.get("LLM_BASE_URL", "").strip()
+        or env.get("LM_STUDIO_URL", "").strip()
+    ).rstrip("/")
+    api_key = (
+        env.get("EMBEDDING_API_KEY", "").strip()
+        or env.get("LLM_API_KEY", "").strip()
+        or env.get("OPENAI_API_KEY", "").strip()
+        or "lm-studio"
+    )
+    embed_model = (
+        str(ep.get("embedding_model") or "").strip()
+        or env.get("EMBEDDING_MODEL", "").strip()
+    )
+    local_hf_model = (
+        str(ep.get("local_hf_embedding_model") or "").strip()
+        or env.get("LOCAL_HF_EMBEDDING_MODEL", "").strip()
+    )
+    return embed_url, api_key, embed_model, local_hf_model
 
 
 def load_or_create_config(
@@ -151,12 +299,12 @@ def load_or_create_config(
     if biomedical is not None:
         cfg["domain"]["is_biomedical"] = bool(biomedical)
 
-    # Apply env overrides only on initial creation (so explicit per-workspace YAML edits persist)
+    # Apply env overrides only on initial creation without baking hardcoded endpoints over .env
     env = load_env_vars(workdir, cfg)
     if created_new:
-        if env.get("LM_STUDIO_URL"):
-            cfg["endpoints"]["llm_base_url"] = env["LM_STUDIO_URL"]
-            cfg["endpoints"]["embedding_base_url"] = env["LM_STUDIO_URL"]
+        if env.get("OPENALEX_MAILTO") or env.get("OPENALEX_EMAIL"):
+            cfg["endpoints"]["openalex_mailto"] = env.get("OPENALEX_MAILTO") or env.get("OPENALEX_EMAIL")
+    elif not cfg["endpoints"].get("openalex_mailto"):
         if env.get("OPENALEX_MAILTO") or env.get("OPENALEX_EMAIL"):
             cfg["endpoints"]["openalex_mailto"] = env.get("OPENALEX_MAILTO") or env.get("OPENALEX_EMAIL")
 

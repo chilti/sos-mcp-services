@@ -9,6 +9,7 @@ import json
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,7 @@ import requests
 from sklearn.metrics import cohen_kappa_score
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common_io import load_env_vars, load_or_create_config, norm_doi, norm_oa_id, phase_dir, resolve_workdir
+from common_io import load_env_vars, load_or_create_config, norm_doi, norm_oa_id, phase_dir, resolve_llm_credentials, resolve_workdir
 
 
 def get_top3_green_neighbors(target_indices: np.ndarray, vecs: np.ndarray, df: pd.DataFrame) -> dict[int, list[str]]:
@@ -105,29 +106,41 @@ def prepare_agent_triage_batches(df: pd.DataFrame, vecs: np.ndarray, cfg: dict, 
     return {"total_gray": int(len(gray_idx)), "cached": int(len(gray_idx) - len(pending)), "pending": int(len(pending)), "n_batches": n_batches, "batch_dir": str(bdir)}
 
 
-def run_local_llm_triage(df: pd.DataFrame, vecs: np.ndarray, cfg: dict, facets_init: dict, api_key: str, cache_jsonl: Path, max_docs: int = 100000) -> pd.DataFrame:
+def run_local_llm_triage(
+    df: pd.DataFrame,
+    vecs: np.ndarray,
+    cfg: dict,
+    facets_init: dict,
+    api_key: str,
+    cache_jsonl: Path,
+    max_docs: int = 100000,
+    concurrency: int = 1,
+) -> tuple[pd.DataFrame, dict[str, float]]:
     sys_p = build_dynamic_judge_prompt(cfg, facets_init)
     ep = cfg["endpoints"]
     all_gray_idx = np.where(df["zona_triaje"].values == "ZONA_GRIS")[0]
     gray_idx = all_gray_idx
     if len(gray_idx) > max_docs:
-        gray_idx = gray_idx[np.argsort(-df["rrf_score"].values[gray_idx])[:max_docs]]
+        rank_col = "logreg_prob" if "cluster_canary_rate" in df.columns else "rrf_score"
+        gray_idx = gray_idx[np.argsort(-df[rank_col].values[gray_idx])[:max_docs]]
 
     cached = {}
-    if cache_jsonl.exists():
-        for ln in cache_jsonl.read_text(encoding="utf-8", errors="ignore").splitlines():
-            if ln.strip():
-                try:
-                    obj = json.loads(ln)
-                    cached[obj["work_uid"]] = obj
-                except Exception:
-                    pass
+    for cpath in [cache_jsonl.parent / "cache_canary_leiden.jsonl", cache_jsonl]:
+        if cpath.exists():
+            for ln in cpath.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if ln.strip():
+                    try:
+                        obj = json.loads(ln)
+                        cached[obj["work_uid"]] = obj
+                    except Exception:
+                        pass
     pending = [int(i) for i in gray_idx if df.at[int(i), "work_uid"] not in cached]
     nbr_map = get_top3_green_neighbors(np.array([i for i in pending if not str(df.at[i, "abstract_final"] or "").strip()], dtype=np.int64), vecs, df)
 
     url = ep["llm_base_url"].rstrip("/") + "/chat/completions"
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
     has_auth_kw = "author_keywords" in df.columns
+    model_lbl = str(ep.get("llm_model") or "local_llm")
 
     def _build_item(i: int) -> dict[str, Any]:
         kw_val = str(df.at[i, "author_keywords"] or "").strip() if has_auth_kw else ""
@@ -178,7 +191,7 @@ def run_local_llm_triage(df: pd.DataFrame, vecs: np.ndarray, cfg: dict, facets_i
             payload: dict[str, Any] = {
                 "model": ep["llm_model"],
                 "temperature": 0.0,
-                "max_tokens": max(600, 260 * len(batch_idx)),
+                "max_tokens": max(700, 280 * len(batch_idx)),
                 "messages": [{"role": "system", "content": sys_p}, {"role": "user", "content": json.dumps(items, ensure_ascii=False)}],
             }
             if use_effort:
@@ -190,7 +203,7 @@ def run_local_llm_triage(df: pd.DataFrame, vecs: np.ndarray, cfg: dict, facets_i
                 if r.status_code == 200:
                     msg = r.json()["choices"][0]["message"]
                     decs = _parse_decisions(msg.get("content") or "", target_uids)
-                    if decs:
+                    if decs and (len(decs) >= len(batch_idx) or len(batch_idx) == 1):
                         return decs
                 break
             except Exception:
@@ -203,32 +216,57 @@ def run_local_llm_triage(df: pd.DataFrame, vecs: np.ndarray, cfg: dict, facets_i
             return out_decs
         return {}
 
-    with cache_jsonl.open("a", encoding="utf-8") as fout:
-        for s in range(0, len(pending), 5):
-            bidx = pending[s : s + 5]
-            decs = _query_batch_recursive(bidx)
-            for i in bidx:
-                uid = df.at[i, "work_uid"]
-                raw_d = decs.get(uid, {}) if isinstance(decs, dict) else {}
-                if isinstance(raw_d, str):
-                    d = {"label": raw_d.strip(), "reason": "llm_str_label"}
-                elif isinstance(raw_d, dict):
-                    d = raw_d
-                else:
-                    d = {}
-                lbl = str(d.get("label", "")).upper().strip()
-                is_valid = lbl in ("INCLUDE_CORE", "INCLUDE_PERIPHERY", "EXCLUDE")
-                if not is_valid:
-                    lbl = "INCLUDE_CORE" if df.at[i, "margin_score"] >= 0.055 and df.at[i, "title_free_hits"] >= 1 else ("INCLUDE_PERIPHERY" if df.at[i, "margin_score"] >= 0.032 else "EXCLUDE")
-                rec = {
-                    "work_uid": uid,
-                    "label": lbl,
-                    "reason": str(d.get("reason", "auto_margin_fallback") if is_valid else "auto_margin_fallback")[:180],
-                    "judge": "local_llm" if is_valid else "auto_margin_fallback",
-                }
-                cached[uid] = rec
-                fout.write(json.dumps(rec, ensure_ascii=False) + "\n")
-            time.sleep(0.05)
+    t_start = time.time()
+    n_workers = max(1, int(concurrency))
+    batches = [pending[s : s + 5] for s in range(0, len(pending), 5)]
+
+    def _record_batch(bidx: list[int], decs: dict[str, dict[str, str]], fout) -> None:
+        for i in bidx:
+            uid = df.at[i, "work_uid"]
+            raw_d = decs.get(uid, {}) if isinstance(decs, dict) else {}
+            if isinstance(raw_d, str):
+                d = {"label": raw_d.strip(), "reason": "llm_str_label"}
+            elif isinstance(raw_d, dict):
+                d = raw_d
+            else:
+                d = {}
+            lbl = str(d.get("label", "")).upper().strip()
+            is_valid = lbl in ("INCLUDE_CORE", "INCLUDE_PERIPHERY", "EXCLUDE")
+            if not is_valid:
+                lbl = "INCLUDE_CORE" if df.at[i, "margin_score"] >= 0.055 and df.at[i, "title_free_hits"] >= 1 else ("INCLUDE_PERIPHERY" if df.at[i, "margin_score"] >= 0.032 else "EXCLUDE")
+            rec = {
+                "work_uid": uid,
+                "label": lbl,
+                "reason": str(d.get("reason", "auto_margin_fallback") if is_valid else "auto_margin_fallback")[:180],
+                "judge": model_lbl if is_valid else "auto_margin_fallback",
+            }
+            cached[uid] = rec
+            fout.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        fout.flush()
+
+    if batches:
+        with cache_jsonl.open("a", encoding="utf-8") as fout:
+            if n_workers > 1:
+                with ThreadPoolExecutor(max_workers=n_workers) as ex:
+                    fut_map = {ex.submit(_query_batch_recursive, b): b for b in batches}
+                    for fut in as_completed(fut_map):
+                        bidx = fut_map[fut]
+                        decs = fut.result()
+                        _record_batch(bidx, decs, fout)
+            else:
+                for bidx in batches:
+                    decs = _query_batch_recursive(bidx)
+                    _record_batch(bidx, decs, fout)
+                    time.sleep(0.05)
+
+    elapsed = round(time.time() - t_start, 2)
+    perf_stats = {
+        "llm_model": model_lbl,
+        "concurrency": n_workers,
+        "newly_evaluated": len(pending),
+        "elapsed_s": elapsed,
+        "docs_per_sec": round(len(pending) / max(0.01, elapsed), 2) if pending else 0.0,
+    }
 
     df["llm_decision"] = "NOT_EVALUATED"
     df["llm_reason"] = ""
@@ -253,19 +291,20 @@ def run_local_llm_triage(df: pd.DataFrame, vecs: np.ndarray, cfg: dict, facets_i
             df.at[idx, "llm_decision"] = lbl
             df.at[idx, "llm_reason"] = "graph_margin_consensus"
             df.at[idx, "llm_judge_source"] = "graph_margin_consensus"
-    return df
+    return df, perf_stats
 
 
 def apply_cached_decisions(df: pd.DataFrame, cache_jsonl: Path) -> pd.DataFrame:
     cached: dict[str, dict[str, str]] = {}
-    if cache_jsonl.exists():
-        for ln in cache_jsonl.read_text(encoding="utf-8", errors="ignore").splitlines():
-            if ln.strip():
-                try:
-                    obj = json.loads(ln)
-                    cached[obj["work_uid"]] = obj
-                except Exception:
-                    pass
+    for cpath in [cache_jsonl.parent / "cache_canary_leiden.jsonl", cache_jsonl]:
+        if cpath.exists():
+            for ln in cpath.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if ln.strip():
+                    try:
+                        obj = json.loads(ln)
+                        cached[obj["work_uid"]] = obj
+                    except Exception:
+                        pass
     df["llm_decision"] = "NOT_EVALUATED"
     df["llm_reason"] = ""
     df["llm_judge_source"] = ""
@@ -386,18 +425,24 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--workdir", type=str, default=".")
     parser.add_argument("--config", type=str, default=None)
-    parser.add_argument("--judge-mode", choices=["local_llm", "agent"], default="local_llm", help="local_llm (default): evaluate Gray Zone with configured local OpenAI-compatible model; agent: prepare JSONL batches for host agent")
+    parser.add_argument("--judge-mode", choices=["local_llm", "agent"], default="local_llm", help="local_llm (default): evaluate Gray Zone with configured OpenAI-compatible model (C3 UNAM vLLM / LM Studio); agent: prepare JSONL batches for host agent")
+    parser.add_argument("--llm-base-url", type=str, default=None)
+    parser.add_argument("--llm-model", type=str, default=None)
+    parser.add_argument("--concurrency", type=int, default=0, help="Concurrent HTTP batch workers (0 = auto: 10 for remote vLLM/C3, 1 for localhost)")
     parser.add_argument("--finalize", action="store_true")
-    parser.add_argument("--max-llm-docs", type=int, default=100000)
+    parser.add_argument("--max-llm-docs", type=int, default=250000)
     parser.add_argument("--batch-size", type=int, default=45)
     parser.add_argument("--refs-parquet", type=str, default=None, help="Optional Parquet with OpenAlex referenced_works for 1-hop snowballing")
     parser.add_argument("--human-calibration-csv", type=str, default=None)
     args = parser.parse_args()
 
     wd = resolve_workdir(args.workdir)
-    cfg, _ = load_or_create_config(wd, config_path=args.config)
+    cfg, _ = load_or_create_config(wd, config_path=args.config, llm_base_url=args.llm_base_url, llm_model=args.llm_model)
     env = load_env_vars(wd, cfg)
-    api_key = env.get("LLM_API_KEY", "lm-studio")
+    llm_url, api_key, llm_model, auto_conc = resolve_llm_credentials(cfg, env)
+    cfg["endpoints"]["llm_base_url"] = llm_url
+    cfg["endpoints"]["llm_model"] = llm_model
+    eff_conc = args.concurrency if args.concurrency > 0 else auto_conc
 
     f0_dir = phase_dir(wd, "fase0_estrategia")
     f1_dir = phase_dir(wd, "fase1_corpus")
@@ -416,8 +461,9 @@ def main() -> None:
             print("-> Evaluate batch_*.jsonl into cache_llm_gris.jsonl and run again with --finalize (or run --finalize to use graph-margin consensus fallback).")
             return
 
+    perf_stats: dict[str, Any] = {}
     if args.judge_mode == "local_llm":
-        df = run_local_llm_triage(df, vecs, cfg, facets_init, api_key, cache_jsonl, max_docs=args.max_llm_docs)
+        df, perf_stats = run_local_llm_triage(df, vecs, cfg, facets_init, api_key, cache_jsonl, max_docs=args.max_llm_docs, concurrency=eff_conc)
     else:
         df = apply_cached_decisions(df, cache_jsonl)
 
@@ -437,6 +483,9 @@ def main() -> None:
     fb_count = int((evaluated_gray["llm_reason"] == "auto_margin_fallback").sum()) if not evaluated_gray.empty else 0
     summary = {
         "judge_mode": args.judge_mode,
+        "llm_model": llm_model if args.judge_mode == "local_llm" else "agent",
+        "llm_base_url": llm_url if args.judge_mode == "local_llm" else "",
+        **perf_stats,
         "zona_gris_total": int(len(gray_df)),
         "zona_gris_evaluated": int(len(evaluated_gray)),
         "fallback_count": fb_count,

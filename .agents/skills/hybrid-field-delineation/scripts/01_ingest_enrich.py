@@ -31,6 +31,7 @@ from common_io import (
     norm_pmid,
     norm_title,
     phase_dir,
+    resolve_embedding_credentials,
     resolve_workdir,
     strip_accents,
 )
@@ -697,12 +698,10 @@ def compute_embeddings(
                 vec_by_hash[str(h)] = v.astype(np.float32)
 
     missing = [i for i, h in enumerate(hashes) if h not in vec_by_hash]
-    base_url = cfg["endpoints"]["embedding_base_url"].rstrip("/")
-    api_key = env.get("LLM_API_KEY") or env.get("OPENAI_API_KEY") or "lm-studio"
-    model = cfg["endpoints"]["embedding_model"]
+    base_url, api_key, model, local_hf_model = resolve_embedding_credentials(cfg, env)
 
     use_http = False
-    if backend in ("auto", "openai_api") and missing:
+    if backend in ("auto", "openai_api") and missing and base_url and model:
         try:
             r = requests.get(base_url + "/models", headers={"Authorization": f"Bearer {api_key}"}, timeout=5)
             use_http = r.status_code == 200
@@ -734,11 +733,14 @@ def compute_embeddings(
             if (s // bs + 1) % 10 == 0 and vec_by_hash:
                 np.savez_compressed(cache_path, hashes=np.array(list(vec_by_hash.keys())), vectors=np.vstack(list(vec_by_hash.values())))
     elif missing and backend in ("auto", "sentence_transformers"):
-        hf_candidates = [
-            cfg["endpoints"].get("local_hf_embedding_model", "Qwen/Qwen3-Embedding-0.6B"),
-            "nomic-ai/nomic-embed-text-v2-moe",
-            "sentence-transformers/all-MiniLM-L6-v2",
-        ]
+        hf_candidates = list(dict.fromkeys([
+            m for m in [
+                local_hf_model,
+                "Qwen/Qwen3-Embedding-0.6B",
+                "nomic-ai/nomic-embed-text-v2-moe",
+                "sentence-transformers/all-MiniLM-L6-v2",
+            ] if str(m or "").strip()
+        ]))
         encoded_ok = False
         try:
             from sentence_transformers import SentenceTransformer
@@ -853,8 +855,16 @@ def deduplicate_4_levels(
     df3 = pd.DataFrame([_merge([recs[i] for i in idxs], [recs[i]["source_origin"] for i in idxs]) for idxs in groups.values()]).reset_index(drop=True)
     vecs, embed_stats = compute_embeddings(df3, cfg, env, cache_dir, backend=embed_backend, precomputed_mode=precomputed_mode)
 
-    # Level 4: Bilingual semantic deduplication (cos >= 0.95 inside author/venue year blocks)
+    # Level 4: Bilingual semantic deduplication (cos >= 0.95 inside author year blocks, blocking transitive ID/part clashes)
     p4 = list(range(len(df3)))
+    comp_dois: dict[int, set[str]] = {i: ({str(df3.at[i, "doi_norm"])} if str(df3.at[i, "doi_norm"] or "").strip() else set()) for i in range(len(df3))}
+    comp_pmids: dict[int, set[str]] = {i: ({str(df3.at[i, "pmid_norm"])} if str(df3.at[i, "pmid_norm"] or "").strip() else set()) for i in range(len(df3))}
+
+    def _part_token(title_s: Any) -> str:
+        m = re.search(r"\b(?:part|parte|section|vol\.?)\s*(i{1,3}|iv|vi{0,3}|[1-9]\d?)\b", str(title_s or "").lower())
+        return m.group(1) if m else ""
+
+    comp_parts: dict[int, set[str]] = {i: ({pt} if (pt := _part_token(df3.at[i, "title"])) else set()) for i in range(len(df3))}
 
     def find4(x: int) -> int:
         while p4[x] != x:
@@ -882,16 +892,22 @@ def deduplicate_4_levels(
                 if (pa, pb) in seen_pairs:
                     continue
                 seen_pairs.add((pa, pb))
-                da, db = df3.at[pa, "doi_norm"], df3.at[pb, "doi_norm"]
-                if da and db and da != db:
-                    continue
                 if abs(int(df3.at[pa, "publication_year"]) - int(df3.at[pb, "publication_year"])) > 1:
                     continue
                 sim = float(np.dot(vecs[pa], vecs[pb]))
                 if sim >= 0.95:
                     ra, rb = find4(pa), find4(pb)
                     if ra != rb:
+                        if comp_dois[ra] and comp_dois[rb] and not (comp_dois[ra] & comp_dois[rb]):
+                            continue
+                        if comp_pmids[ra] and comp_pmids[rb] and not (comp_pmids[ra] & comp_pmids[rb]):
+                            continue
+                        if comp_parts[ra] and comp_parts[rb] and not (comp_parts[ra] & comp_parts[rb]):
+                            continue
                         p4[rb] = ra
+                        comp_dois[ra].update(comp_dois[rb])
+                        comp_pmids[ra].update(comp_pmids[rb])
+                        comp_parts[ra].update(comp_parts[rb])
                         l4 += 1
                         pairs_log.append({"cos_sim": round(sim, 4), "title_a": df3.at[pa, "title"], "title_b": df3.at[pb, "title"]})
 

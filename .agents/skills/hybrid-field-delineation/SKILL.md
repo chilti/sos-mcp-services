@@ -36,10 +36,11 @@ All artifacts use **relative workspace paths** inside `--workdir` (default: curr
     └── GLOBAL_PRISMA_S_MANIFEST.md
 ```
 
-## 2. Model & Host-Agent Defaults (Portable Across Agents)
+## 2. Model & Host-Agent Defaults (`.env`-First, Portable Across Agents)
 
-- **Local Model First (`--judge-mode local_llm`, default):** Phase 4 defaults to evaluating `ZONA_GRIS` (`INCLUDE_CORE`, `INCLUDE_PERIPHERY`, `EXCLUDE`) with the user's configured local/OpenAI-compatible LLM (`LM_STUDIO_URL`, default `http://localhost:1234/v1` via `delineation_config.yaml`). Users without a local LLM server can pass `--judge-mode agent` so Phase 4 prepares compact cluster-coherent `batch_*.jsonl` packages for adjudication by the active host agent (Antigravity, Claude, Codex).
-- **Local-First Embeddings (`--embed-backend auto`):** Phase 1 uses the configured HTTP embedding server (`embedding_base_url` / `LM_STUDIO_URL`) with `Authorization: Bearer <LLM_API_KEY>`, then locally cached `sentence-transformers` models (`local_files_only=True`), and finally an offline SVD-TFIDF dense fallback.
+- **Environment-Driven Endpoints (`common_io.py`, `.env`):** `template_domain.yaml` leaves endpoints empty so every phase resolves dynamically from workspace/repo `.env` (`LLM_BASE_URL` / `LM_STUDIO_URL`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_CONCURRENCY`, `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL`, `LOCAL_HF_EMBEDDING_MODEL`, `OPENALEX_EMAIL`, and optional remote vLLM `C3_LLM_BASE_URL_GPT` + `C3_LLM_API_KEY_GPT` + `C3_LLM_MODEL` + `C3_LLM_HOST_IP`), unless overridden per workspace or via CLI flags.
+- **Remote vLLM & Local Model Support (`--judge-mode local_llm`, default):** Phase 0, Phase 3 Canaries, and Phase 4 automatically probe configured `C3_LLM_*` endpoints (`USE_C3_LLM=auto`), falling back cleanly to `LLM_BASE_URL` / `LM_STUDIO_URL` or offline/`--judge-mode agent` (`batch_*.jsonl` packages for the active host agent).
+- **Local-First Embeddings (`--embed-backend auto`):** Phase 1 resolves `EMBEDDING_BASE_URL` + `EMBEDDING_MODEL` + `EMBEDDING_API_KEY` from `.env`, then locally cached `sentence-transformers` models (`LOCAL_HF_EMBEDDING_MODEL`, `local_files_only=True`), and finally an offline SVD-TFIDF dense fallback.
 - **OpenAlex Budget Economy & Zero-ClickHouse Default:**
   - Phase 0 audits term specificity **locally in memory** over the downloaded Pearl-Growing sample (`0` extra `/works` calls; pass `--online-term-audit` only if desired).
   - Phase 0 generates **both** cursor-paginated `openalex_api_broad.json` (`~$0.10–$0.20` USD) **and** `openalex_web_manual.txt` (1-click OpenAlex Web UI URLs + copy-paste queries for free CSV download).
@@ -78,13 +79,14 @@ python scripts/01_ingest_enrich.py --workdir . --openalex-cleanroom clickhouse -
 python scripts/02_seeds_rrf.py --workdir .
 ```
 
-### Phase 3: UMAP(d_ID -> 2D) Manifold, Multi-Resolution Leiden & 3-Zone Triage
+### Phase 3: UMAP(d_ID -> 2D) Manifold, Multi-Resolution Leiden & V3 Cluster Canary Triage
+Default (`--triage-mode v3_semantic`, `--canary-policy fast_gate`, `--canary-k-mode adaptive`, `--green-logreg-floor 0.20`; automatically falls back to semantic `ClusterOrP65` if no HTTP LLM is reachable; legacy rule-based triage remains available via `--triage-mode classic_hybrid`):
 ```bash
 python scripts/03_manifold_leiden.py --workdir .
 ```
 
 ### Phase 4: Local-LLM / Agent-as-a-Judge Gray Zone Triage & 1-Hop Snowballing
-Default (`--judge-mode local_llm`, uses `llm_base_url` + `llm_model`):
+Default (`--judge-mode local_llm`, `--max-llm-docs 250000`, resolving endpoints from `.env` and reusing `cache_canary_leiden.jsonl` from Phase 3):
 ```bash
 python scripts/04_judge_snowball.py --workdir .
 ```

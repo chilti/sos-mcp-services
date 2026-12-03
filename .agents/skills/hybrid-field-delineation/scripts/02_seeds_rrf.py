@@ -37,15 +37,28 @@ def compile_term_pattern(terms: list[str]) -> re.Pattern:
     return re.compile("(?:" + "|".join(dict.fromkeys(parts)) + ")", flags=re.IGNORECASE) if parts else re.compile(r"(?!x)x")
 
 
-def knn_mean_cosine(X_q: np.ndarray, X_ref: np.ndarray, k: int = 15) -> np.ndarray:
+def knn_mean_cosine(
+    X_q: np.ndarray,
+    X_ref: np.ndarray,
+    k: int = 15,
+    exclude_q_to_ref: dict[int, int] | None = None,
+) -> np.ndarray:
     if len(X_ref) == 0:
         return np.zeros(len(X_q), dtype=np.float32)
-    k_eff = min(k, len(X_ref))
+    k_eff = min(k, max(1, len(X_ref) - (1 if exclude_q_to_ref else 0)))
     out = np.zeros(len(X_q), dtype=np.float32)
     for s in range(0, len(X_q), 2048):
-        sims = X_q[s : s + 2048] @ X_ref.T
-        top_k = np.partition(sims, -k_eff, axis=1)[:, -k_eff:] if sims.shape[1] > k_eff else sims
-        out[s : s + 2048] = top_k.mean(axis=1)
+        sims = (X_q[s : s + 2048] @ X_ref.T).copy() if exclude_q_to_ref else (X_q[s : s + 2048] @ X_ref.T)
+        if exclude_q_to_ref:
+            for loc in range(sims.shape[0]):
+                col = exclude_q_to_ref.get(s + loc)
+                if col is not None:
+                    sims[loc, col] = -np.inf
+        if sims.shape[1] > k_eff:
+            top_k = np.partition(sims, -k_eff, axis=1)[:, -k_eff:]
+        else:
+            top_k = sims
+        out[s : s + 2048] = np.where(np.isfinite(top_k), top_k, 0.0).mean(axis=1)
     return out
 
 
@@ -55,10 +68,14 @@ def compute_damped_margin(
     X_neg: np.ndarray,
     k: int = 15,
     neg_weight: float = 0.35,
+    pos_idx_in_q: np.ndarray | None = None,
+    neg_idx_in_q: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Contrastive k-NN cosine margin with variance-damped negative subtraction preserving zero-point scale."""
-    sim_pos = knn_mean_cosine(X_q, X_pos, k=k)
-    sim_neg = knn_mean_cosine(X_q, X_neg, k=k)
+    """Contrastive k-NN cosine margin with variance-damped negative subtraction (excluding self-similarity for anchors)."""
+    pos_map = {int(qi): j for j, qi in enumerate(pos_idx_in_q)} if pos_idx_in_q is not None else None
+    neg_map = {int(qi): j for j, qi in enumerate(neg_idx_in_q)} if neg_idx_in_q is not None else None
+    sim_pos = knn_mean_cosine(X_q, X_pos, k=k, exclude_q_to_ref=pos_map)
+    sim_neg = knn_mean_cosine(X_q, X_neg, k=k, exclude_q_to_ref=neg_map)
     neg_baseline = float(np.median(sim_neg)) if len(sim_neg) > 0 else 0.0
     w = float(np.clip(neg_weight, 0.0, 1.0))
     return (sim_pos - (w * sim_neg + (1.0 - w) * neg_baseline)).astype(np.float32)
@@ -390,7 +407,10 @@ def main() -> None:
     oof_metrics.update(seed_meta)
 
     X_pos, X_neg = vecs[pos_idx], vecs[neg_idx]
-    margin = compute_damped_margin(vecs, X_pos, X_neg, k=k_nn, neg_weight=args.neg_margin_weight)
+    margin = compute_damped_margin(
+        vecs, X_pos, X_neg, k=k_nn, neg_weight=args.neg_margin_weight,
+        pos_idx_in_q=pos_idx, neg_idx_in_q=neg_idx,
+    )
     zero_vec = vec_norms == 0
     if zero_vec.any():
         strong_lex_zero = zero_vec & (

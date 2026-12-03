@@ -22,13 +22,15 @@ scope:
     - "book_chapter"
 
 endpoints:
-  # Local OpenAI-compatible server (LM Studio / Ollama / vLLM) or env vars LLM_BASE_URL / LM_STUDIO_URL
-  llm_base_url: "http://localhost:1234/v1"
-  llm_model: "local-model"
-  embedding_base_url: "http://localhost:1234/v1"
-  embedding_model: "text-embedding-qwen3-embedding-0.6b"
-  local_hf_embedding_model: "Qwen/Qwen3-Embedding-0.6B"
-  openalex_mailto: "researcher@example.org"
+  # Resolved dynamically from .env (LLM_BASE_URL, LLM_MODEL, EMBEDDING_BASE_URL, EMBEDDING_MODEL, C3_LLM_*).
+  # Leave blank ("") unless overriding per workspace or CLI flags.
+  llm_base_url: ""
+  llm_model: ""
+  llm_concurrency: 0            # 0 = auto (LLM_CONCURRENCY from .env, else 10 remote / 1 localhost)
+  embedding_base_url: ""
+  embedding_model: ""
+  local_hf_embedding_model: ""
+  openalex_mailto: ""
 
 strategy_generation:
   min_truncation_stem_chars: 4
