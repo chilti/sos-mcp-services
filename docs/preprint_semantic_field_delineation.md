@@ -11,7 +11,7 @@ Ricardo Arencibia Jorge (ORCID: [0000-0001-8907-2454](https://orcid.org/0000-000
 
 ## Abstract
 
-Scientific field delineation requires isolating a domain-specific corpus $\mathcal{C}(\mathcal{D}, \mathcal{I})$ from a heterogeneous bibliographic universe $\mathcal{U}$ while balancing two asymmetric errors: **bibliographic silence** (low recall across emerging, interdisciplinary, non-English, or abstract-less records) and **topical contamination** (low precision caused by lexical polysemy, homonyms, and coarse journal classifications). We introduce a six-phase, circularity-free methodology (**Phases 0–5**) and trace its empirical refinement from an initial rigid lexical–semantic hybrid pipeline (**V1–V2**) to a decoupled architecture (**V3-Semantic + Cluster Canaries**). In **V3**, classical Boolean queries, Bradford journal discovery, Dirichlet Log-Odds pearl growing, and multi-source ingestion are retained strictly as a *broad capture layer* (achieving 93%–99% recall in Phase 1), but **classical lexical and journal-based heuristics are completely removed from downstream filtering and ranking**—eliminating circularity with journal-defined proxies and preventing lexical collapse in humanities and non-English corpora. Instead, document inclusion is governed by weakly supervised contrastive embeddings (`Qwen3-Embedding`), intrinsic-dimension topological compression (`TwoNN` / `MLE` $\to$ hierarchical `UMAP`), zero-orphan multi-resolution Leiden community partitioning, and **stochastic Cluster Canary triage** ($k = \min(6, |C_c|)$ random probes per community evaluated via LLM-as-a-Judge) coupled with bounded 1-hop citation snowballing. We benchmark the methodology across a national snapshot of **1,204,033 Mexican scholarly works (1980–2025)** spanning eight fields against 16+ classical and neural baselines using post-stratified **Horvitz–Thompson** estimation ($\hat{\tau}_{\text{HT}}$) over a blind pooled audit (`GT-3`, $N = 2,800$). Audit of conventional journal- and institution-based proxy ground truths (`GT_ALL`) reveals that proxies miss **43.3%–86.9%** of relevant literature inside the pooled universe. *[RESULTS_PLACEHOLDER: Final 8-field V3 aggregate metrics and Wilcoxon tests to be inserted upon completion of Field 2B; across finalized V3 fields, `D_V3_Semantic_Full` reaches HT $F_1 = 0.8049$ in Cardiology (1B), $0.8385$ in Ecology (2A), $0.8453$ in Materials Science (3A), $0.5977$ in Atmospheric Sciences (3B), $0.6532$ in Education (4A), $0.6118$ in Latin American History (4B), and $0.6382$ in Pulmonology (1A), alongside $64.9\%$ reduction in per-document LLM calls via Cluster Canaries.]*
+Scientific field delineation requires isolating a domain-specific corpus $\mathcal{C}(\mathcal{D}, \mathcal{I})$ from a heterogeneous bibliographic universe $\mathcal{U}$ while balancing two asymmetric errors: **bibliographic silence** (low recall across emerging, interdisciplinary, non-English, or abstract-less records) and **topical contamination** (low precision caused by lexical polysemy, homonyms, and coarse journal classifications). We introduce a six-phase, circularity-free methodology (**Phases 0–5**) and trace its empirical refinement from an initial rigid lexical–semantic hybrid pipeline (**V1–V2**) to a decoupled architecture (**V3-Semantic + Cluster Canaries**). In **V3**, classical Boolean queries, Bradford journal discovery, Dirichlet Log-Odds pearl growing, and multi-source ingestion are retained strictly as a *broad capture layer* (achieving 93%–99% recall in Phase 1), but **classical lexical and journal-based heuristics are completely removed from downstream filtering and ranking**—eliminating circularity with journal-defined proxies and preventing lexical collapse in humanities and non-English corpora. Instead, document inclusion is governed by weakly supervised contrastive embeddings (`Qwen3-Embedding`), intrinsic-dimension topological compression (`TwoNN` / `MLE` $\to$ hierarchical `UMAP`), zero-orphan multi-resolution Leiden community partitioning, and **stochastic Cluster Canary triage** ($k = \min(6, |C_c|)$ random probes per community evaluated via LLM-as-a-Judge) coupled with bounded 1-hop citation snowballing. We benchmark the methodology across a national snapshot of **1,204,033 Mexican scholarly works (1980–2025)** spanning eight fields against classical and neural baselines using post-stratified **Horvitz–Thompson** estimation ($\hat{\tau}_{\text{HT}}$) over a blind pooled audit (`GT-3`, $N = 2,800$). Audit of conventional journal- and institution-based proxy ground truths (`GT_ALL`) reveals that proxies miss **43.3%–86.9%** of relevant literature inside the pooled universe. Across all eight fields, **`D_V3_Semantic_Full`** achieves a mean HT precision of **0.8084**, recall of **0.6924**, and **$F_1 = 0.7291$** (median **0.7290**), ranking #1 in 6 of 8 fields (reaching `0.8453` in Materials Science, `0.8432` in Microbial Biotechnology, `0.8385` in Ecology, `0.8049` in Cardiology, `0.6532` in Education, `0.6382` in Pulmonology, `0.6118` in Latin American History, and `0.5977` in Atmospheric Sciences). This significantly outperforms both our initial `V1` hybrid pipeline (`0.3883`, $+34.1$ pts, two-sided Wilcoxon $p = 0.0078$) and frozen linear `SPECTER2` (`0.5297`, $+19.9$ pts, $p = 0.0156$), while reducing per-document LLM calls by `64.9%` via Cluster Canaries.
 
 **Keywords:** field delineation; scientometrics; semantic manifolds; Leiden clustering; cluster canary triage; LLM-as-a-Judge; Horvitz–Thompson estimation; multilingual bibliometrics.
 
@@ -134,7 +134,7 @@ Field-level differences across paired methods are tested via two-sided **Wilcoxo
 
 ## 4. Experimental Evaluation and Results
 
-> **Status Note:** All 2,800 `GT-3` pool annotations, `GT_ALL` completeness audits, cross-judge (`gpt-oss-120b` vs. `Gemini 4 Hydrogen High` vs. `OpenJEV`) calibrations, `SPECTER2` linear vs. non-linear ablations, `NO_ABSTRACT` enrichment experiments, and 7 of 8 `V3-Semantic` field runs (`1A, 1B, 2A, 3A, 3B, 4A, 4B`) are finalized below. Final Field `2B` (`V3-Semantic`) and the 100-document clinical Pulmonology expert evaluation (`1A`) are marked as placeholders pending completion.
+> **Status Note:** All 2,800 `GT-3` pool annotations, `GT_ALL` completeness audits, cross-judge (`gpt-oss-120b` vs. `Gemini 4 Hydrogen High` vs. `OpenJEV`) calibrations, `SPECTER2` linear vs. non-linear ablations, `NO_ABSTRACT` enrichment experiments, and **all 8 `V3-Semantic` field benchmarks (`1A`–`4B`)** are finalized below. Only the external 100-document clinical Pulmonology expert audit (`1A`) remains marked as a placeholder pending specialist return.
 
 ### 4.1. Benchmark Design (`snapshot_mx` & `GT-3`)
 
@@ -174,13 +174,25 @@ Removing classical/lexical/Bradford filtering from Phases 2–3 and introducing 
 | **`1A` Pulmonology** | 0.4907 | **0.6491** | 0.4338 (`B3`) | **0.6382** *(Core: 0.6437)* | 0.700 / 0.587 |
 | **`1B` Cardiology** | 0.7260 | 0.7450 | 0.7407 (`B1`) | **0.8049** *(**#1**)* | 0.953 / 0.697 |
 | **`2A` Ecology** | 0.4575 | 0.5122 | 0.7139 (`B1`) | **0.8385** *(**#1**)* | 0.891 / 0.792 |
-| **`2B` Biotechnology** | 0.4513 | 0.5193 | 0.2604 (`B3`) | *[PENDING `2B` UNION RERUN]* | *[PENDING]* |
+| **`2B` Biotechnology** | 0.4513 | 0.5193 | 0.2604 (`B3`) | **0.8432** *(**#1**)* | 0.868 / 0.819 |
 | **`3A` Materials** | 0.3650 | 0.6104 | 0.7899 (`B1`) | **0.8453** *(**#1**)* | 0.845 / 0.846 |
 | **`3B` Atmospheric** | 0.3254 | 0.4090 | 0.4007 (`B3`) | **0.5977** *(**#1**)* | 0.747 / 0.498 |
 | **`4A` Education** | 0.1854 | 0.2485 | **0.6704** (`B3`) | **0.6532** | 0.972 / 0.492 |
 | **`4B` History** | 0.1055 | 0.5439 | 0.3561 (`A2`) | **0.6118** *(Core: 0.6159, **#1**)* | 0.492 / 0.809 |
+| **8-Field Mean** | **0.3883** | **0.5297** | — | **0.7291** *(Median: 0.7290)* | **0.808 / 0.692** |
 
-*[RESULTS_PLACEHOLDER: Insert final 8-field aggregate summary table (`mean_ht_prec`, `mean_ht_rec`, `mean_ht_f1`, `median_ht_f1`, and Wilcoxon signed-rank `p`-values across all 8 fields) immediately after Field `2B` completes.]*
+Across all eight fields, paired two-sided Wilcoxon signed-rank tests confirm statistically significant superiority of `D_V3_Semantic_Full` over `SPECTER2` and all classical and `V1` baselines:
+
+| Method | Fields | Mean HT Prec | Mean HT Rec | **Mean HT $F_1$** | Median HT $F_1$ | Wilcoxon $p$ (vs. `V3 Full`) |
+|---|---:|---:|---:|---:|---:|---:|
+| **`D_V3_Semantic_Full`** | 8 | 0.8084 | 0.6924 | **0.7291** | **0.7290** | — |
+| **`D_V3_Semantic_StrictCore`** | 8 | **0.8373** | 0.6506 | 0.7061 | 0.7203 | 0.1094 |
+| `C4_SPECTER2_cls_N100` | 8 | 0.7899 | 0.4395 | 0.5297 | 0.5316 | **0.0156** |
+| `B1_Zitt_Bassecoulard` | 8 | 0.4147 | **0.8421** | 0.4640 | 0.4397 | **0.0078** |
+| `A2_Boolean_EN_ES` | 8 | 0.4104 | 0.8141 | 0.4527 | 0.4264 | **0.0078** |
+| `B3_OpenAlex_Topics_Core` | 8 | 0.7802 | 0.3140 | 0.4231 | 0.4173 | **0.0156** |
+| `D_Step6_Full_Pipeline` (`V1`) | 8 | 0.5797 | 0.4284 | 0.3883 | 0.4082 | **0.0078** |
+| `D_Step5_UMAP_Leiden_NoLLM` (`V1`) | 8 | 0.5453 | 0.3755 | 0.3374 | 0.3239 | **0.0078** |
 
 ### 4.4. Completed Ablation and Sensitivity Analyses
 
@@ -204,7 +216,7 @@ Removing classical/lexical/Bradford filtering from Phases 2–3 and introducing 
 Three structural boundaries govern the valid interpretation of corpora delineated by this methodology:
 
 1. **Instrumental coverage ceiling:** No post-ingestion filter can recover works absent from every queried database (unindexed grey literature, pre-1990 regional print journals without DOIs). Moreover, although `V3` eliminates downstream reliance on abstracts via semantic clusters and neighbor context, ultra-minimal records lacking abstracts, DOIs, and indexed references remain bounded by title specificity.
-2. **Compound-topic sensitivity in automated prompt synthesis:** Automated Phase 0 rubric generation must enforce union semantics ($A \lor B$) for multi-subfield queries; failure to do so caused a $57$-point drop in `3A` (`0.2753` $\to$ `0.8453` once corrected to union semantics).
+2. **Compound-topic sensitivity in automated prompt synthesis:** Automated Phase 0 rubric generation must enforce union semantics ($A \lor B$) for multi-subfield queries; failure to do so caused large recall drops in `3A` (`0.2753` $\to$ `0.8453`) and `2B` (`0.4915` $\to$ `0.8432`) prior to fixing the union constraint.
 3. **Conditional scope of Horvitz–Thompson recall:** $\widehat{\text{Rec}}_{\text{HT}}$ is unbiased conditional on the union of baseline and pipeline candidates ($\mathcal{U}_{\text{pool}}$), quantifying boundary routing accuracy rather than unharvested external literature; hence high-recall multi-source acquisition in Phases 0–1 remains essential.
 
 ---
