@@ -461,8 +461,8 @@ table.rep-tbl td,table.dt td{{padding:7px 8px;border-bottom:1px solid var(--bord
 .exp-bar input{{border:1px solid var(--gob-cafe);border-radius:6px;padding:6px 10px}}.exp-bar button{{background:var(--gob-verde);color:#fff;border:none;border-radius:999px;padding:6px 14px;font-weight:700;cursor:pointer}}
 .exp-tbl-box{{flex:1;overflow:auto;border:1px solid var(--border-warm);border-radius:8px}}iframe.mod-frame{{flex:1;width:100%;height:100%;border:none;background:#fff}}
 </style></head><body>
-<header class="topbar"><div class="kicker-top">RADAR CIENCIOMÉTRICO NACIONAL · {html.escape(args.tema.upper())} · DOCUMENTO REFERENCIAL SIN LOGOS OFICIALES</div>
-<h1>Radar Cienciométrico Integrado — {html.escape(args.tema)}</h1>
+<header class="topbar"><div class="kicker-top">{html.escape(args.tema.upper())}</div>
+<h1>{html.escape(args.tema)}</h1>
 <nav class="tabs" id="mt">{''.join(tab_btns)}</nav></header>
 <main class="stage">{''.join(panes)}</main>
 <script>
