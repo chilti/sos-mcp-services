@@ -1,0 +1,24 @@
+:root {
+  --canvas-cover:   #F8F1E5;
+  --canvas-slide:   #FDFBF6;
+  --surface-sand:   #EBDCC9;
+  --surface-cream:  #F6F0E6;
+  --surface-white:  #FFFFFF;
+  --border-warm:    #E3D8C6;
+
+  --ink-primary:    #3A3A3A;
+  --ink-secondary:  #4A4A4A;
+  --ink-muted:      #6B645C;
+
+  --gob-cafe:       #8F6339;
+  --gob-guinda:     #AE2A5A;
+  --gob-azul:       #1F6B98;
+  --gob-verde:      #3F7A44;
+  --gob-terracota:  #A9482F;
+  --gob-olivo:      #66713C;
+  --gob-turquesa:   #25797F;
+
+  --font-serif: 'Noto Serif', 'Liberation Serif', Georgia, serif;
+  --font-sans:  'Noto Sans', 'Liberation Sans', system-ui, -apple-system, sans-serif;
+}
+

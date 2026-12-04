@@ -1,0 +1,1077 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Plantilla de Presentación Editorial 16:9 — Estilo Referencial GobMX</title>
+<style>
+  /* Tipografías 100% locales (Noto Serif / Noto Sans) con respaldo seguro sin red */
+
+  :root {
+    /* Lienzos y superficies cálidas */
+    --canvas-cover:   #F8F1E5;
+    --canvas-slide:   #FDFBF6;
+    --surface-sand:   #EBDCC9;
+    --surface-cream:  #F6F0E6;
+    --surface-white:  #FFFFFF;
+    --border-warm:    #E3D8C6;
+
+    /* Tintas */
+    --ink-primary:    #3A3A3A;
+    --ink-secondary:  #4A4A4A;
+    --ink-muted:      #6B645C;
+
+    /* Paleta semántica referencial (sin escudos ni logos oficiales) */
+    --gob-cafe:       #8F6339;
+    --gob-guinda:     #AE2A5A;
+    --gob-azul:       #1F6B98;
+    --gob-verde:      #3F7A44;
+    --gob-terracota:  #A9482F;
+    --gob-olivo:      #66713C;
+    --gob-turquesa:   #25797F;
+
+    /* Tipografía */
+    --font-serif: 'Source Serif 4', 'Noto Serif', 'Liberation Serif', Georgia, serif;
+    --font-sans:  'Noto Sans', 'Liberation Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+
+    /* Dimensiones exactas 16:9 (equivalentes a 960pt × 540pt) */
+    --slide-w: 1280px;
+    --slide-h: 720px;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    color: var(--ink-primary);
+    background: #2C2926;
+    line-height: 1.4;
+  }
+
+  /* ================== MODO PANTALLA ================== */
+  @media screen {
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 28px;
+      padding: 28px 20px 84px;
+    }
+    body.present-mode {
+      padding: 0;
+      gap: 0;
+      background: #1B1917;
+      height: 100vh;
+      justify-content: center;
+      overflow: hidden;
+    }
+    body.present-mode .slide {
+      display: none;
+      transform-origin: center center;
+    }
+    body.present-mode .slide.active {
+      display: flex;
+    }
+    .slide {
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.38);
+      border-radius: 3px;
+    }
+    .hud-controls {
+      position: fixed;
+      bottom: 16px;
+      right: 20px;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(34, 31, 29, 0.92);
+      color: #F8F1E5;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-size: 12.5px;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+    }
+    .hud-btn {
+      background: rgba(255,255,255,0.1);
+      color: #F8F1E5;
+      border: none;
+      border-radius: 999px;
+      padding: 5px 11px;
+      cursor: pointer;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      transition: background 0.15s;
+    }
+    .hud-btn:hover { background: var(--gob-cafe); }
+    .hud-sep { opacity: 0.35; }
+  }
+
+  /* ================== MODO IMPRESIÓN PDF 16:9 ================== */
+  @page {
+    size: 960pt 540pt;
+    margin: 0;
+  }
+  @media print {
+    body {
+      background: none !important;
+      padding: 0 !important;
+      margin: 0 !important;
+    }
+    .hud-controls { display: none !important; }
+    .slide {
+      display: flex !important;
+      box-shadow: none !important;
+      border-radius: 0 !important;
+      margin: 0 !important;
+      break-after: page;
+      page-break-after: always;
+    }
+    .slide:last-of-type {
+      break-after: auto;
+      page-break-after: auto;
+    }
+  }
+
+  /* ================== CONTENEDOR DIAPOSITIVA ================== */
+  .slide {
+    width: var(--slide-w);
+    height: var(--slide-h);
+    background: var(--canvas-slide);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 36px 52px 26px;
+    border-top: 5px solid var(--gob-cafe);
+  }
+  .slide.slide-cover {
+    background: var(--canvas-cover);
+    border-top: 7px solid var(--gob-cafe);
+    padding: 46px 58px 28px;
+  }
+  .slide.accent-azul      { border-top-color: var(--gob-azul); }
+  .slide.accent-verde     { border-top-color: var(--gob-verde); }
+  .slide.accent-terracota { border-top-color: var(--gob-terracota); }
+  .slide.accent-guinda    { border-top-color: var(--gob-guinda); }
+  .slide.accent-olivo     { border-top-color: var(--gob-olivo); }
+  .slide.accent-turquesa  { border-top-color: var(--gob-turquesa); }
+
+  /* Encabezado estándar */
+  .slide-header {
+    margin-bottom: 18px;
+  }
+  .kicker {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--gob-cafe);
+    margin-bottom: 6px;
+  }
+  .kicker.azul      { color: var(--gob-azul); }
+  .kicker.verde     { color: var(--gob-verde); }
+  .kicker.terracota { color: var(--gob-terracota); }
+  .kicker.guinda    { color: var(--gob-guinda); }
+  .kicker.olivo     { color: var(--gob-olivo); }
+  .kicker.turquesa  { color: var(--gob-turquesa); }
+
+  h1.title-serif {
+    font-family: var(--font-serif);
+    font-weight: 700;
+    font-size: 30px;
+    line-height: 1.15;
+    color: var(--ink-primary);
+    letter-spacing: -0.01em;
+  }
+  .slide-cover h1.title-serif {
+    font-size: 40px;
+    line-height: 1.14;
+    margin-bottom: 12px;
+  }
+  .title-highlight { color: var(--gob-terracota); }
+  .title-highlight.azul { color: var(--gob-azul); }
+  .title-highlight.guinda { color: var(--gob-guinda); }
+  .title-highlight.verde { color: var(--gob-verde); }
+
+  .subtitle {
+    font-size: 14.5px;
+    font-style: italic;
+    color: var(--gob-azul);
+    margin-top: 5px;
+    font-weight: 400;
+  }
+  .slide-cover .subtitle {
+    font-size: 16.5px;
+    color: var(--ink-secondary);
+    font-style: normal;
+    max-width: 980px;
+  }
+
+  /* Cuerpo flexible (empuja el pie hacia abajo) */
+  .slide-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 16px;
+    min-height: 0;
+  }
+
+  /* Pie institucional limpio */
+  .slide-footer {
+    margin-top: 12px;
+    padding-top: 9px;
+    border-top: 1px solid var(--border-warm);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 10.5px;
+    color: var(--ink-muted);
+    gap: 16px;
+  }
+  .footer-source {
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .footer-meta {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-shrink: 0;
+  }
+  .slide-num {
+    font-weight: 700;
+    color: var(--gob-cafe);
+    font-size: 11.5px;
+  }
+
+  /* ================== COMPONENTES REUTILIZABLES ================== */
+  /* 1. KPI Pills (Portada o cintillos) */
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px;
+  }
+  .kpi-row.cols-4 { grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .kpi-card {
+    background: var(--surface-white);
+    border: 1px solid var(--border-warm);
+    border-left: 5px solid var(--gob-azul);
+    border-radius: 10px;
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .kpi-card.verde     { border-left-color: var(--gob-verde); }
+  .kpi-card.terracota { border-left-color: var(--gob-terracota); }
+  .kpi-card.guinda    { border-left-color: var(--gob-guinda); }
+  .kpi-card.cafe      { border-left-color: var(--gob-cafe); }
+  .kpi-card.turquesa  { border-left-color: var(--gob-turquesa); }
+  .kpi-val {
+    font-family: var(--font-serif);
+    font-size: 32px;
+    font-weight: 700;
+    color: var(--ink-primary);
+    line-height: 1.05;
+  }
+  .kpi-label {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--gob-cafe);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-top: 6px;
+  }
+  .kpi-sub {
+    font-size: 12px;
+    color: var(--ink-muted);
+    margin-top: 3px;
+  }
+
+  /* 2. Banda de flujo metodológico (Portada) */
+  .flow-strip {
+    background: var(--surface-cream);
+    border: 1px solid var(--border-warm);
+    border-radius: 12px;
+    padding: 16px 22px;
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .flow-arrow {
+    align-self: center;
+  }
+  .flow-step {
+    flex: 1;
+    background: var(--surface-white);
+    border: 1px solid var(--border-warm);
+    border-top: 3.5px solid var(--gob-azul);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .flow-step.verde     { border-top-color: var(--gob-verde); }
+  .flow-step.terracota { border-top-color: var(--gob-terracota); }
+  .flow-step.guinda    { border-top-color: var(--gob-guinda); }
+  .flow-step-tag {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--ink-muted);
+    margin-bottom: 3px;
+  }
+  .flow-step-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--ink-primary);
+    margin-bottom: 2px;
+  }
+  .flow-step-desc { font-size: 11.5px; color: var(--ink-secondary); }
+  .flow-arrow {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--gob-cafe);
+    flex-shrink: 0;
+  }
+
+  /* 3. Split Visual (Figura / Tabla + Tarjetas laterales) */
+  .split-grid {
+    display: grid;
+    grid-template-columns: 1.32fr 0.96fr;
+    gap: 22px;
+    flex: 1;
+    min-height: 0;
+  }
+  .split-grid.balanced { grid-template-columns: 1fr 1fr; }
+  .visual-panel {
+    background: var(--surface-white);
+    border: 1px solid var(--border-warm);
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 0;
+  }
+  .visual-panel.cream { background: var(--surface-cream); }
+  .visual-frame {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .visual-frame img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 4px;
+  }
+  .visual-caption {
+    font-size: 11.5px;
+    color: var(--ink-muted);
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-warm);
+  }
+
+  .card-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    justify-content: space-between;
+    min-height: 0;
+  }
+  .sand-card {
+    background: var(--surface-sand);
+    border-left: 5px solid var(--gob-azul);
+    border-radius: 8px;
+    padding: 13px 16px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .sand-card.verde     { border-left-color: var(--gob-verde); }
+  .sand-card.terracota { border-left-color: var(--gob-terracota); }
+  .sand-card.guinda    { border-left-color: var(--gob-guinda); }
+  .sand-card.cafe      { border-left-color: var(--gob-cafe); }
+  .sand-card.olivo     { border-left-color: var(--gob-olivo); }
+  .sand-card.turquesa  { border-left-color: var(--gob-turquesa); }
+  .sand-card-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--ink-primary);
+    margin-bottom: 4px;
+  }
+  .sand-card p, .sand-card ul {
+    font-size: 12.2px;
+    color: var(--ink-secondary);
+    line-height: 1.42;
+  }
+  .sand-card ul { padding-left: 16px; }
+
+  /* 4. Tarjetas numeradas / Pills (Slide tipo inventario / actores) */
+  .num-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+    flex: 1;
+  }
+  .num-grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
+  .num-card {
+    background: var(--surface-white);
+    border: 1px solid var(--border-warm);
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .num-badge {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    background: var(--gob-cafe);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .num-badge.azul      { background: var(--gob-azul); }
+  .num-badge.verde     { background: var(--gob-verde); }
+  .num-badge.terracota { background: var(--gob-terracota); }
+  .num-badge.guinda    { background: var(--gob-guinda); }
+  .num-badge.olivo     { background: var(--gob-olivo); }
+  .num-badge.turquesa  { background: var(--gob-turquesa); }
+  .num-card h3 {
+    font-size: 14px;
+    font-weight: 700;
+    margin-bottom: 4px;
+    color: var(--ink-primary);
+  }
+  .num-card p {
+    font-size: 12px;
+    color: var(--ink-secondary);
+    line-height: 1.38;
+  }
+  .pill {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--surface-sand);
+    color: var(--ink-primary);
+    margin-top: 6px;
+  }
+  .pill.azul      { background: #DCEBF4; color: #164C6D; }
+  .pill.verde     { background: #DCEAD9; color: #29532D; }
+  .pill.terracota { background: #F4DFD8; color: #7C311E; }
+  .pill.guinda    { background: #F5DCE5; color: #7F1B40; }
+
+  /* 5. Matriz de 4 columnas con cabeceras sólidas */
+  .grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    flex: 1;
+    min-height: 0;
+  }
+  .col-card {
+    background: var(--surface-white);
+    border: 1px solid var(--border-warm);
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .col-head {
+    padding: 12px 14px;
+    color: #FFFFFF;
+    font-weight: 700;
+    font-size: 13.5px;
+    background: var(--gob-azul);
+  }
+  .col-head.verde     { background: var(--gob-verde); }
+  .col-head.terracota { background: var(--gob-terracota); }
+  .col-head.guinda    { background: var(--gob-guinda); }
+  .col-head.olivo     { background: var(--gob-olivo); }
+  .col-head.turquesa  { background: var(--gob-turquesa); }
+  .col-head small {
+    display: block;
+    font-weight: 400;
+    font-size: 11px;
+    opacity: 0.9;
+    margin-top: 2px;
+  }
+  .col-body {
+    padding: 13px 14px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--ink-secondary);
+  }
+  .col-body ul { padding-left: 15px; display: flex; flex-direction: column; gap: 6px; }
+  .col-metric {
+    background: var(--surface-cream);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--ink-primary);
+  }
+
+  /* 6. Tablas analíticas */
+  table.clean-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  table.clean-table th {
+    text-align: left;
+    padding: 8px 10px;
+    background: var(--surface-sand);
+    color: var(--ink-primary);
+    font-weight: 700;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border-bottom: 2px solid var(--gob-cafe);
+  }
+  table.clean-table td {
+    padding: 7.5px 10px;
+    border-bottom: 1px solid var(--border-warm);
+    color: var(--ink-secondary);
+  }
+  table.clean-table tr:nth-child(even) td { background: var(--surface-cream); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .bar-track {
+    width: 100%;
+    height: 8px;
+    background: var(--surface-sand);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    background: var(--gob-azul);
+    border-radius: 999px;
+  }
+  .bar-fill.verde { background: var(--gob-verde); }
+  .bar-fill.terracota { background: var(--gob-terracota); }
+  .bar-fill.guinda { background: var(--gob-guinda); }
+
+  /* Cintillo inferior destacado */
+  .takeaway-bar {
+    background: var(--surface-sand);
+    border-left: 5px solid var(--gob-cafe);
+    border-radius: 8px;
+    padding: 11px 16px;
+    font-size: 12.5px;
+    color: var(--ink-primary);
+  }
+
+  /* Caja de ejemplo de marcador de imagen en plantilla */
+  .placeholder-chart {
+    width: 100%;
+    height: 100%;
+    min-height: 260px;
+    border: 2px dashed var(--gob-cafe);
+    border-radius: 8px;
+    background: var(--surface-cream);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink-muted);
+    font-size: 13px;
+    text-align: center;
+    padding: 20px;
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== DIAPOSITIVA 1: PORTADA ==================== -->
+<section class="slide slide-cover">
+  <div class="slide-header">
+    <div class="kicker">PROYECTO O DOCUMENTO SECTORIAL · SUBTÍTULO DE REFERENCIA</div>
+    <h1 class="title-serif">
+      Título principal de la presentación: <br>
+      <span class="title-highlight">énfasis estratégico en una frase clara</span>
+    </h1>
+    <p class="subtitle">
+      Descripción sintética del alcance territorial, temporal y metodológico de la presentación (formato 16:9 de 960×540 pt).
+    </p>
+  </div>
+
+  <div class="slide-body" style="justify-content: space-between; margin-top: 10px;">
+    <div class="kpi-row">
+      <div class="kpi-card azul">
+        <div class="kpi-val">13,346</div>
+        <div class="kpi-label">Indicador Primario A</div>
+        <div class="kpi-sub">Contexto cuantitativo o ventana temporal</div>
+      </div>
+      <div class="kpi-card verde">
+        <div class="kpi-val">55 · Q=0.85</div>
+        <div class="kpi-label">Indicador Estructural B</div>
+        <div class="kpi-sub">Desagregación o índice de validación</div>
+      </div>
+      <div class="kpi-card guinda">
+        <div class="kpi-val">3,717</div>
+        <div class="kpi-label">Indicador Talento / Red C</div>
+        <div class="kpi-sub">Cobertura verificada en padrón o territorio</div>
+      </div>
+    </div>
+
+    <div class="flow-strip">
+      <div class="flow-step">
+        <div class="flow-step-tag">Fase 1 · Ingesta</div>
+        <div class="flow-step-title">Delimitación de Universo</div>
+        <div class="flow-step-desc">Criterios trazables y limpieza de metadatos</div>
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step verde">
+        <div class="flow-step-tag">Fase 2 · Estructura</div>
+        <div class="flow-step-title">Frentes y Topología</div>
+        <div class="flow-step-desc">Comunidades, evolución longitudinal y SOM</div>
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step terracota">
+        <div class="flow-step-tag">Fase 3 · Capacidades</div>
+        <div class="flow-step-title">Actores e Instituciones</div>
+        <div class="flow-step-desc">Polos nacionales y alianzas globales</div>
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step guinda">
+        <div class="flow-step-tag">Fase 4 · Decisión</div>
+        <div class="flow-step-title">Hoja de Ruta</div>
+        <div class="flow-step-desc">Prioridades, brechas y ventanas de acción</div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="slide-footer">
+    <div class="footer-source">Fuente: Plantilla editorial reutilizable · Editar variables :root para personalizar colores.</div>
+    <div class="footer-meta">
+      <span>Documento referencial · Sin logos oficiales</span>
+      <span class="slide-num">01</span>
+    </div>
+  </footer>
+</section>
+
+<!-- ==================== DIAPOSITIVA 2: GRÁFICO + TARJETAS LATERALES ==================== -->
+<section class="slide accent-azul">
+  <div class="slide-header">
+    <div class="kicker azul">01 · CONTEXTO Y DIAGNÓSTICO VISUAL</div>
+    <h1 class="title-serif">Composición split: gráfico principal e interpretación estructurada</h1>
+    <p class="subtitle">Ideal para combinar mapas, diagramas de flujo, series temporales o redes con 3 hallazgos ejecutivos.</p>
+  </div>
+
+  <div class="slide-body">
+    <div class="split-grid">
+      <div class="visual-panel cream">
+        <div class="visual-frame">
+          <div class="placeholder-chart">
+            <strong>Contenedor de Figura o Diagrama (58% de ancho)</strong>
+            <span style="margin-top:6px;">Reemplace este bloque por &lt;img src="..."&gt; o SVG inline.<br>El contenedor escala automáticamente sin deformar ni desbordar.</span>
+          </div>
+        </div>
+        <div class="visual-caption">Figura 1. Pie explicativo conciso de la visualización y periodo de referencia.</div>
+      </div>
+
+      <div class="card-stack">
+        <div class="sand-card azul">
+          <div class="sand-card-title">1. Hallazgo estructural principal</div>
+          <p>Espacio para destacar tendencia cuantitativa, magnitud central o punto de inflexión observada en el gráfico.</p>
+        </div>
+        <div class="sand-card verde">
+          <div class="sand-card-title">2. Contraste o diferenciación territorial</div>
+          <p>Útil para comparar polos maduros frente a nodos emergentes con métricas normalizadas.</p>
+        </div>
+        <div class="sand-card terracota">
+          <div class="sand-card-title">3. Implicación estratégica</div>
+          <p>Conecta la evidencia empírica con la decisión de política pública, inversión o coordinación institucional.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="slide-footer">
+    <div class="footer-source">Fuente: Sustituir por referencia metodológica o base de datos primaria.</div>
+    <div class="footer-meta">
+      <span>Plantilla Editorial 16:9</span>
+      <span class="slide-num">02</span>
+    </div>
+  </footer>
+</section>
+
+<!-- ==================== DIAPOSITIVA 3: TARJETAS NUMERADAS + BADGES ==================== -->
+<section class="slide accent-verde">
+  <div class="slide-header">
+    <div class="kicker verde">02 · TAXONOMÍA Y COMPONENTES</div>
+    <h1 class="title-serif">Cuadrícula numerada con etiquetas de clasificación</h1>
+    <p class="subtitle">Útil para presentar 6 ejes, líneas temáticas, regiones o categorías de análisis.</p>
+  </div>
+
+  <div class="slide-body">
+    <div class="num-grid">
+      <div class="num-card">
+        <div class="num-badge azul">1</div>
+        <div>
+          <h3>Eje o Categoría Uno</h3>
+          <p>Síntesis de dos o tres líneas con el peso relativo y la relevancia del componente dentro del sistema.</p>
+          <span class="pill azul">Prioritario · Alta Masa</span>
+        </div>
+      </div>
+      <div class="num-card">
+        <div class="num-badge verde">2</div>
+        <div>
+          <h3>Eje o Categoría Dos</h3>
+          <p>Síntesis de dos o tres líneas sobre vocación productiva, impacto o especialización temática.</p>
+          <span class="pill verde">Consolidado</span>
+        </div>
+      </div>
+      <div class="num-card">
+        <div class="num-badge terracota">3</div>
+        <div>
+          <h3>Eje o Categoría Tres</h3>
+          <p>Descripción de nichos con alto crecimiento reciente o brechas tecnológicas relevantes.</p>
+          <span class="pill terracota">Alto Impacto</span>
+        </div>
+      </div>
+      <div class="num-card">
+        <div class="num-badge guinda">4</div>
+        <div>
+          <h3>Eje o Categoría Cuatro</h3>
+          <p>Articulación con talento especializado, infraestructura compartida y centros de investigación.</p>
+          <span class="pill guinda">Vanguardia</span>
+        </div>
+      </div>
+      <div class="num-card">
+        <div class="num-badge olivo">5</div>
+        <div>
+          <h3>Eje o Categoría Cinco</h3>
+          <p>Alineamiento con agendas de sustentabilidad, transición energética o soberanía operativa.</p>
+          <span class="pill">Sostenibilidad</span>
+        </div>
+      </div>
+      <div class="num-card">
+        <div class="num-badge turquesa">6</div>
+        <div>
+          <h3>Eje o Categoría Seis</h3>
+          <p>Oportunidades de vinculación internacional, acceso abierto y transferencia de conocimiento.</p>
+          <span class="pill azul">Cooperación Global</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="takeaway-bar">
+      <strong>Lectura transversal:</strong> Cintillo de cierre para sintetizar en una sola oración cómo interactúan las seis tarjetas anteriores.
+    </div>
+  </div>
+
+  <footer class="slide-footer">
+    <div class="footer-source">Fuente: Taxonomía y métricas integradas del proyecto.</div>
+    <div class="footer-meta">
+      <span>Plantilla Editorial 16:9</span>
+      <span class="slide-num">03</span>
+    </div>
+  </footer>
+</section>
+
+<!-- ==================== DIAPOSITIVA 4: MATRIZ 4 COLUMNAS ==================== -->
+<section class="slide accent-terracota">
+  <div class="slide-header">
+    <div class="kicker terracota">03 · COMPARATIVA DE BLOQUES O REGÍMENES</div>
+    <h1 class="title-serif">Matriz de cuatro pilares con encabezados semánticos</h1>
+    <p class="subtitle">Diseño idóneo para comparar regímenes SOM, corredores regionales o escenarios estratégicos.</p>
+  </div>
+
+  <div class="slide-body">
+    <div class="grid-4">
+      <div class="col-card">
+        <div class="col-head">Pilar / Grupo A<small>Subtítulo cuantitativo</small></div>
+        <div class="col-body">
+          <ul>
+            <li>Elemento clave o frente representativo 1.</li>
+            <li>Indicador estructural o capacidad instalada.</li>
+            <li>Dinámica temporal en ventana reciente.</li>
+          </ul>
+          <div class="col-metric">Métrica Ancla: 00.0%</div>
+        </div>
+      </div>
+      <div class="col-card">
+        <div class="col-head verde">Pilar / Grupo B<small>Subtítulo cuantitativo</small></div>
+        <div class="col-body">
+          <ul>
+            <li>Elemento clave o frente representativo 1.</li>
+            <li>Participación de polos regionales.</li>
+            <li>Sinergias académicas e industriales.</li>
+          </ul>
+          <div class="col-metric">Métrica Ancla: 1.31 FWCI</div>
+        </div>
+      </div>
+      <div class="col-card">
+        <div class="col-head terracota">Pilar / Grupo C<small>Subtítulo cuantitativo</small></div>
+        <div class="col-body">
+          <ul>
+            <li>Nicho emergente de frontera global.</li>
+            <li>Alta intensidad de citación normalizada.</li>
+            <li>Redes internacionales de élite.</li>
+          </ul>
+          <div class="col-metric">Métrica Ancla: 3.61 FWCI</div>
+        </div>
+      </div>
+      <div class="col-card">
+        <div class="col-head guinda">Pilar / Grupo D<small>Subtítulo cuantitativo</small></div>
+        <div class="col-body">
+          <ul>
+            <li>Brecha de maduración o dependencia externa.</li>
+            <li>Recomendación operativa de corto plazo.</li>
+            <li>Instrumento de articulación sugerido.</li>
+          </ul>
+          <div class="col-metric">Prioridad: Escalamiento</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="slide-footer">
+    <div class="footer-source">Fuente: Clasificación comparativa por clústeres y desempeño relativo.</div>
+    <div class="footer-meta">
+      <span>Plantilla Editorial 16:9</span>
+      <span class="slide-num">04</span>
+    </div>
+  </footer>
+</section>
+
+<!-- ==================== DIAPOSITIVA 5: TABLA PROPORCIONAL + ANÁLISIS ==================== -->
+<section class="slide accent-olivo">
+  <div class="slide-header">
+    <div class="kicker olivo">04 · RANKING Y TABLA DE DATOS</div>
+    <h1 class="title-serif">Tabla analítica con barras visuales proporcionales</h1>
+    <p class="subtitle">Combina precisión numérica tabular con lectura gráfica inmediata y bloque de síntesis lateral.</p>
+  </div>
+
+  <div class="slide-body">
+    <div class="split-grid">
+      <div class="visual-panel">
+        <table class="clean-table">
+          <thead>
+            <tr>
+              <th>Entidad / Corredor</th>
+              <th class="num">Volumen</th>
+              <th style="width:32%;">Peso Relativo</th>
+              <th class="num">Indicador</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Institución o País 1</strong></td>
+              <td class="num">2,616</td>
+              <td><div class="bar-track"><div class="bar-fill" style="width:100%;"></div></div></td>
+              <td class="num">1.09</td>
+            </tr>
+            <tr>
+              <td><strong>Institución o País 2</strong></td>
+              <td class="num">2,610</td>
+              <td><div class="bar-track"><div class="bar-fill" style="width:99%;"></div></div></td>
+              <td class="num">0.83</td>
+            </tr>
+            <tr>
+              <td><strong>Institución o País 3</strong></td>
+              <td class="num">1,231</td>
+              <td><div class="bar-track"><div class="bar-fill verde" style="width:47%;"></div></div></td>
+              <td class="num">1.15</td>
+            </tr>
+            <tr>
+              <td><strong>Institución o País 4</strong></td>
+              <td class="num">1,224</td>
+              <td><div class="bar-track"><div class="bar-fill verde" style="width:46%;"></div></div></td>
+              <td class="num">1.00</td>
+            </tr>
+            <tr>
+              <td><strong>Institución o País 5</strong></td>
+              <td class="num">949</td>
+              <td><div class="bar-track"><div class="bar-fill terracota" style="width:36%;"></div></div></td>
+              <td class="num">0.78</td>
+            </tr>
+            <tr>
+              <td><strong>Institución o País 6</strong></td>
+              <td class="num">761</td>
+              <td><div class="bar-track"><div class="bar-fill guinda" style="width:29%;"></div></div></td>
+              <td class="num">0.94</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card-stack">
+        <div class="sand-card olivo">
+          <div class="sand-card-title">Concentración y liderazgo</div>
+          <p>Permite cuantificar el porcentaje del total acumulado en las principales instituciones o socios estratégicos.</p>
+        </div>
+        <div class="sand-card azul">
+          <div class="sand-card-title">Asimetrías de calidad vs. volumen</div>
+          <p>Contrasta liderazgo editorial bruto frente a indicadores normalizados de impacto o coautoría externa.</p>
+        </div>
+        <div class="sand-card guinda">
+          <div class="sand-card-title">Nota metodológica de auditoría</div>
+          <p>Documenta criterios de desambiguación institucional (ROR, variantes EN/ES) y umbral mínimo de inclusión.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="slide-footer">
+    <div class="footer-source">Fuente: Tabulación maestra y trazabilidad de entidades.</div>
+    <div class="footer-meta">
+      <span>Plantilla Editorial 16:9</span>
+      <span class="slide-num">05</span>
+    </div>
+  </footer>
+</section>
+
+<!-- ==================== DIAPOSITIVA 6: HOJA DE RUTA / CIERRE ==================== -->
+<section class="slide accent-turquesa">
+  <div class="slide-header">
+    <div class="kicker turquesa">05 · HOJA DE RUTA Y SÍNTESIS EJECUTIVA</div>
+    <h1 class="title-serif">Líneas de acción prioritarias y metas estratégicas</h1>
+    <p class="subtitle">Cierre estructurado en horizontes temporales, responsabilidades institucionales y evidencia de respaldo.</p>
+  </div>
+
+  <div class="slide-body">
+    <div class="grid-4">
+      <div class="col-card">
+        <div class="col-head turquesa">Horizonte 1<small>Corto plazo · 0–12 meses</small></div>
+        <div class="col-body">
+          <ul>
+            <li>Estandarización de metadatos e identificadores institucionales.</li>
+            <li>Articulación de redes temáticas prioritarias.</li>
+          </ul>
+          <div class="col-metric">Meta: Trazabilidad 100%</div>
+        </div>
+      </div>
+      <div class="col-card">
+        <div class="col-head azul">Horizonte 2<small>Mediano plazo · 1–3 años</small></div>
+        <div class="col-body">
+          <ul>
+            <li>Escalamiento de nichos emergentes hacia infraestructura compartida.</li>
+            <li>Puentes entre diseño y manufactura avanzada.</li>
+          </ul>
+          <div class="col-metric">Meta: +Alto Impacto</div>
+        </div>
+      </div>
+      <div class="col-card">
+        <div class="col-head verde">Horizonte 3<small>Sostenibilidad y Ciencia Abierta</small></div>
+        <div class="col-body">
+          <ul>
+            <li>Fortalecimiento de repositorios verdes y rutas Diamante.</li>
+            <li>Alineamiento explícito con metas de transición energética.</li>
+          </ul>
+          <div class="col-metric">Meta: Soberanía Abierta</div>
+        </div>
+      </div>
+      <div class="col-card">
+        <div class="col-head guinda">Horizonte 4<small>Talento y Cooperación Global</small></div>
+        <div class="col-body">
+          <ul>
+            <li>Retención y formación de especialistas jóvenes de alta frontera.</li>
+            <li>Diversificación equilibrada de alianzas bilaterales.</li>
+          </ul>
+          <div class="col-metric">Meta: Relevo Generacional</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="takeaway-bar" style="border-left-color: var(--gob-turquesa);">
+      <strong>Cómo exportar a PDF 16:9 exacto:</strong> Abra este HTML en Chrome/Chromium y use <em>Imprimir → Guardar como PDF</em> (tamaño automático <code>960×540 pt</code>, márgenes <code>Ninguno</code>, gráficos de fondo activados) o ejecute <code>google-chrome --headless --print-to-pdf=salida.pdf archivo.html</code>.
+    </div>
+  </div>
+
+  <footer class="slide-footer">
+    <div class="footer-source">Fuente: Plantilla maestra de presentación editorial 16:9 (editable en HTML/CSS puro).</div>
+    <div class="footer-meta">
+      <span>Documento referencial · Sin logos oficiales</span>
+      <span class="slide-num">06</span>
+    </div>
+  </footer>
+</section>
+
+<!-- ==================== CONTROLES DE PRESENTACIÓN EN PANTALLA ==================== -->
+<div class="hud-controls" id="hud">
+  <button class="hud-btn" onclick="togglePresent()">Modo Presentación</button>
+  <span class="hud-sep">|</span>
+  <button class="hud-btn" onclick="stepSlide(-1)">← Anterior</button>
+  <span id="hudCounter">Vista Completa (6 láminas)</span>
+  <button class="hud-btn" onclick="stepSlide(1)">Siguiente →</button>
+</div>
+
+<script>
+  let presentMode = false;
+  let idx = 0;
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const counterEl = document.getElementById('hudCounter');
+
+  function renderSlide() {
+    slides.forEach((s, i) => {
+      s.classList.toggle('active', i === idx);
+      if (presentMode && i === idx) {
+        const scale = Math.min((window.innerWidth - 24) / 1280, (window.innerHeight - 24) / 720);
+        s.style.transform = `scale(${scale})`;
+      } else {
+        s.style.transform = '';
+      }
+    });
+    counterEl.textContent = presentMode
+      ? `Lámina ${String(idx + 1).padStart(2, '0')} / ${String(slides.length).padStart(2, '0')}`
+      : `Vista Completa (${slides.length} láminas)`;
+  }
+
+  function togglePresent() {
+    presentMode = !presentMode;
+    document.body.classList.toggle('present-mode', presentMode);
+    renderSlide();
+  }
+
+  function stepSlide(delta) {
+    if (!presentMode) togglePresent();
+    idx = (idx + delta + slides.length) % slides.length;
+    renderSlide();
+  }
+
+  window.addEventListener('resize', () => { if (presentMode) renderSlide(); });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+      e.preventDefault(); stepSlide(1);
+    } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+      e.preventDefault(); stepSlide(-1);
+    } else if (e.key === 'Escape' && presentMode) {
+      togglePresent();
+    }
+  });
+</script>
+</body>
+</html>
