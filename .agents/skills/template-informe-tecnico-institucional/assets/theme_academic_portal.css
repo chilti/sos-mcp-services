@@ -1,0 +1,33 @@
+:root {
+  --canvas-cover:   #F1F5F9;
+  --canvas-slide:   #FFFFFF;
+  --surface-sand:   #EFF6FF;
+  --surface-cream:  #F8FAFC;
+  --surface-white:  #FFFFFF;
+  --border-warm:    #CBD5E1;
+
+  --ink-primary:    #0F172A;
+  --ink-secondary:  #334155;
+  --ink-muted:      #64748B;
+
+  --acad-navy:      #1E3A8A;
+  --acad-indigo:    #4F46E5;
+  --acad-teal:      #0D9488;
+  --acad-amber:     #B45309;
+  --acad-emerald:   #15803D;
+  --acad-crimson:   #BE123C;
+  --acad-slate:     #475569;
+
+  /* Alias compatibles para componentes compartidos */
+  --gob-cafe:       var(--acad-navy);
+  --gob-guinda:     var(--acad-indigo);
+  --gob-azul:       var(--acad-navy);
+  --gob-verde:      var(--acad-emerald);
+  --gob-terracota:  var(--acad-amber);
+  --gob-olivo:      var(--acad-slate);
+  --gob-turquesa:   var(--acad-teal);
+
+  --font-serif: 'Liberation Serif', 'DejaVu Serif', Georgia, serif;
+  --font-sans:  'Inter', 'Liberation Sans', system-ui, -apple-system, sans-serif;
+}
+

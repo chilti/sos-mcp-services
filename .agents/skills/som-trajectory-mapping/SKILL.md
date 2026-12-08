@@ -50,7 +50,7 @@ This skill orchestrates continuous temporal evolution in latent space and operat
     --grid-type big \
     --max-k 15 \
     --cluster-strategy global_max \
-    --top-entities 5 \
+    --top-entities 4 \
     --indicator-cols "num_documents,cites_per_doc,h_index,fwci_avg,avg_percentile,pct_top_10,pct_oa,pct_international" \
     --html-out ./reports/som_trajectories.html \
     --png-es ./reports/som_trajectories_es.png \

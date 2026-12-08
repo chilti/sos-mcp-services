@@ -332,18 +332,26 @@ def cmd_build_docx_pdf(args: argparse.Namespace) -> None:
     html_body = markdown.markdown(md_text, extensions=["tables", "fenced_code"])
     # Resolve relative image paths so headless Chrome & LibreOffice embed them reliably
     html_body = re.sub(
-        r'src="(reportes/[^"]+)"',
+        r'src="(?:\./)?(reportes/[^"]+)"',
         lambda m: f'src="file://{(ws / m.group(1)).as_posix()}"',
         html_body,
     )
+    is_acad = getattr(args, "theme", "gobmx") == "academic"
+    h2_col = "#1E3A8A" if is_acad else "#AE2A5A"
+    rule_col = "#1E3A8A" if is_acad else "#8F6339"
+    th_bg = "#EFF6FF" if is_acad else "#EBDCC9"
+    td_bd = "#CBD5E1" if is_acad else "#E3D8C6"
+    font_body = "'Inter', 'Liberation Sans', sans-serif" if is_acad else "'Noto Sans', sans-serif"
+    font_head = "'Inter', 'Liberation Sans', sans-serif" if is_acad else "'Noto Serif', serif"
+
     html_doc = f"""<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><style>
     @page {{ size: letter; margin: 20mm 18mm; }}
-    body {{ font-family: 'Noto Sans', sans-serif; color: #3A3A3A; line-height: 1.55; font-size: 10.5pt; }}
-    h1,h2,h3 {{ font-family: 'Noto Serif', serif; color: #3A3A3A; }}
-    h2 {{ color: #AE2A5A; border-bottom: 1.5px solid #8F6339; padding-bottom: 4px; margin-top: 18pt; }}
+    body {{ font-family: {font_body}; color: #0F172A; line-height: 1.55; font-size: 10.5pt; }}
+    h1,h2,h3 {{ font-family: {font_head}; color: #0F172A; }}
+    h2 {{ color: {h2_col}; border-bottom: 1.5px solid {rule_col}; padding-bottom: 4px; margin-top: 18pt; }}
     table {{ width: 100%; border-collapse: collapse; margin: 10pt 0; font-size: 9pt; }}
-    th {{ background: #EBDCC9; text-align: left; padding: 6pt; border-bottom: 1.5px solid #8F6339; }}
-    td {{ padding: 5pt 6pt; border-bottom: 1px solid #E3D8C6; }}
+    th {{ background: {th_bg}; text-align: left; padding: 6pt; border-bottom: 1.5px solid {rule_col}; }}
+    td {{ padding: 5pt 6pt; border-bottom: 1px solid {td_bd}; }}
     img {{ max-width: 100%; height: auto; display: block; margin: 10pt auto; }}
     </style></head><body>{html_body}</body></html>"""
 
@@ -359,12 +367,14 @@ def cmd_build_docx_pdf(args: argparse.Namespace) -> None:
             check=True, timeout=45, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
         subprocess.run(
-            ["libreoffice", "--headless", "--convert-to", "docx", "--outdir", str(ws), str(tmp_html)],
+            ["libreoffice", "--headless", "--infilter=HTML (StarWriter)", "--convert-to", "docx", "--outdir", str(ws), str(tmp_html)],
             check=True, timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
         gen_docx = ws / f".tmp_compile_{tema}.docx"
         if gen_docx.exists():
             shutil.move(str(gen_docx), str(docx_out))
+        if not docx_out.exists() or docx_out.stat().st_size == 0:
+            raise RuntimeError(f"LibreOffice no produjo {docx_out.name}")
     except Exception as exc:
         die(f"Fallo al compilar DOCX/PDF: {exc}")
     finally:
@@ -406,43 +416,123 @@ def cmd_build_portal_html(args: argparse.Namespace) -> None:
     body_html = body_html.replace("<table>", '<div class="tbl-wrap"><table class="rep-tbl">').replace("</table>", "</table></div>")
 
     # Pack available interactive HTML modules via gzip+base64
+    def first_existing(paths):
+        for pp in paths:
+            if pp.exists():
+                return pp
+        return None
+
     candidates = {
         "vos_snii": rep_dir / "red_colaboracion_snii_vosviewer.html",
-        "alluvial": rep_dir / "alluvial_lineages.html",
-        "fronts_vos": rep_dir / "fronts_coupling_vosviewer.html",
+        "alluvial": first_existing([
+            rep_dir / "alluvial_lineages.html",
+            rep_dir / "fronts" / "alluvial_lineages.html",
+        ]),
+        "fronts_vos": first_existing([
+            rep_dir / "fronts_coupling_vosviewer.html",
+            rep_dir / "fronts" / "fronts_coupling_vosviewer.html",
+        ]),
         "som_frentes": rep_dir / "som_frentes" / "som_dashboard.html",
-        "som_inst": rep_dir / "som_instituciones" / "som_dashboard.html",
+        "som_inst": first_existing([
+            rep_dir / "som_instituciones" / "som_dashboard.html",
+            rep_dir / "som_dashboard.html",
+        ]),
         "som_snii": rep_dir / "som_snii" / "som_dashboard.html",
-        "kw_vos": rep_dir / "red_keywords_vosviewer.html",
-        "kw_knomap": rep_dir / "red_keywords_knomap.html",
+        "som_traj": first_existing([
+            rep_dir / "som_trajectories.html",
+            rep_dir / "som_instituciones" / "som_trajectories.html",
+            rep_dir / "som_frentes" / "som_trajectories.html",
+        ]),
+        "som_long": first_existing([
+            rep_dir / "longitudinal_dashboard.html",
+            rep_dir / "neural_longitudinal_dashboard.html",
+            rep_dir / "som_longitudinal" / "som_dashboard.html",
+        ]),
+        "kw_vos": first_existing([
+            rep_dir / "red_keywords_vosviewer.html",
+            rep_dir / "network_keywords.html",
+        ]),
+        "kw_knomap": first_existing([
+            rep_dir / "red_keywords_knomap.html",
+            rep_dir / "network_keywords_knomap.html",
+        ]),
         "geo": rep_dir / "geopolitical_dashboard.html",
         "sdg": rep_dir / "sdg_impact_dashboard.html",
         "oa": rep_dir / "oa_breakdown.html",
         "growth": rep_dir / "growth_kinetics.html",
     }
+    if args.sin_autores:
+        candidates.pop("vos_snii", None)
+        candidates.pop("som_snii", None)
+
     mods_gz = {}
     for k, p in candidates.items():
-        if p.exists():
+        if p is not None and p.exists():
             mods_gz[k] = base64.b64encode(gzip.compress(p.read_bytes(), compresslevel=9)).decode("ascii")
 
-    # Load fronts table if available
-    fronts_csv = rep_dir / "exploracion" / "coupling" / "fronts_summary.csv"
-    fronts_rows = pd.read_csv(fronts_csv).fillna("").to_dict("records") if fronts_csv.exists() else []
-    table_data = {"fronts": fronts_rows}
+    # Auto-load multi-dataset searchable tables (Dependencias, Instituciones, Frentes, SNII)
+    def load_table_glob(patterns, limit=1500):
+        for pat in patterns:
+            for p in sorted(ws.glob(pat)):
+                try:
+                    df = pd.read_parquet(p) if p.suffix == ".parquet" else pd.read_csv(p)
+                    return df.head(limit).fillna("").to_dict("records")
+                except Exception:
+                    continue
+        return []
 
-    theme_css = (ASSETS_DIR / "theme_gobmx_portal.css").read_text(encoding="utf-8")
-    tab_btns = ['<button class="active" data-tab="report">1. Informe Radar</button>', '<button data-tab="tables">2. Tabla Frentes</button>']
-    panes = [f'<section class="pane active" id="tab-report"><div class="scroll-doc"><article class="paper-sheet">{body_html}</article></div></section>',
-             '<section class="pane" id="tab-tables"><div class="explorer"><div class="exp-bar"><input id="dt-q" placeholder="Buscar frente..." style="flex:1;"><button id="dt-csv">Descargar CSV</button></div><div class="exp-tbl-box"><table class="dt" id="dt"><thead></thead><tbody></tbody></table></div></div></section>']
+    table_data = {}
+    table_labels = {}
+    dep_rows = load_table_glob(["matrices/*dependen*.parquet", "matrices/*dependen*.csv", "matrices/*depto*.parquet", "matrices/*depto*.csv", "reportes/*dependen*.csv"])
+    if dep_rows:
+        table_data["dependencias"] = dep_rows
+        table_labels["dependencias"] = f"Dependencias / Deptos ({len(dep_rows)})"
+    inst_rows = load_table_glob(["matrices/*instituc*.parquet", "matrices/*instituc*.csv", "matrices/*peer*.parquet", "matrices/*peer*.csv"])
+    if inst_rows:
+        table_data["instituciones"] = inst_rows
+        table_labels["instituciones"] = f"Instituciones / Pares ({len(inst_rows)})"
+    fronts_rows = load_table_glob(["reportes/exploracion/coupling/fronts_summary.csv"])
+    if fronts_rows:
+        table_data["fronts"] = fronts_rows
+        table_labels["fronts"] = f"Frentes de Investigación ({len(fronts_rows)})"
+    if not args.sin_autores:
+        snii_rows = load_table_glob(["matrices/*snii*.parquet", "matrices/*snii*.csv"])
+        if snii_rows:
+            table_data["snii"] = snii_rows
+            table_labels["snii"] = f"Claustro SNII ({len(snii_rows)})"
+
+    theme_name = getattr(args, "theme", "gobmx")
+    if theme_name == "academic":
+        theme_path = SKILL_ROOT.parent / "template-informe-tecnico-institucional" / "assets" / "theme_academic_portal.css"
+    else:
+        theme_path = ASSETS_DIR / "theme_gobmx_portal.css"
+    theme_css = theme_path.read_text(encoding="utf-8")
+
+    ds_opts = "".join(f'<option value="{k}">{html.escape(lbl)}</option>' for k, lbl in table_labels.items())
+    has_tables = bool(table_data)
+    tab_btns = ['<button class="active" data-tab="report">1. Informe</button>']
+    panes = [f'<section class="pane active" id="tab-report"><div class="scroll-doc"><article class="paper-sheet">{body_html}</article></div></section>']
+    if has_tables:
+        tab_btns.append('<button data-tab="tables">2. Tablas Buscables</button>')
+        panes.append(
+            f'<section class="pane" id="tab-tables"><div class="explorer"><div class="exp-bar">'
+            f'<select id="dt-ds">{ds_opts}</select>'
+            f'<input id="dt-q" placeholder="Buscar registro..." style="flex:1;">'
+            f'<span id="dt-cnt" style="font-size:12px;font-weight:700;color:var(--gob-guinda);"></span>'
+            f'<button id="dt-csv">Descargar CSV</button></div>'
+            f'<div class="exp-tbl-box"><table class="dt" id="dt"><thead></thead><tbody></tbody></table></div></div></section>'
+        )
+
     for mk, lbl in [("vos_snii", "Red VOSviewer SNII"), ("alluvial", "Aluvial AMI"), ("fronts_vos", "Frentes VOSviewer"),
                     ("som_frentes", "SOM Frentes"), ("som_inst", "SOM Instituciones"), ("som_snii", "SOM SNII"),
+                    ("som_traj", "Trayectorias SOM"), ("som_long", "SOM Longitudinal"),
                     ("kw_vos", "Palabras Clave VOS"), ("geo", "Geopolítica"), ("oa", "Acceso Abierto"), ("sdg", "ODS")]:
         if mk in mods_gz:
             tab_btns.append(f'<button data-tab="{mk}">{lbl}</button>')
             panes.append(f'<section class="pane" id="tab-{mk}"><iframe class="mod-frame" data-mod="{mk}"></iframe></section>')
 
     portal = f"""<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Radar Integrado — {html.escape(args.tema)}</title>
+<title>{html.escape(args.tema)}</title>
 <style>{theme_css}
 *{{box-sizing:border-box;margin:0;padding:0;font-family:var(--font-sans)}}body{{background:var(--canvas-cover);color:var(--ink-primary);height:100vh;display:flex;flex-direction:column;overflow:hidden}}
 header.topbar{{background:var(--canvas-cover);border-top:5px solid var(--gob-cafe);border-bottom:1.5px solid var(--border-warm);padding:12px 22px 10px;display:flex;flex-direction:column;gap:8px}}
@@ -457,8 +547,8 @@ main.stage{{flex:1;overflow:hidden}}section.pane{{display:none;width:100%;height
 .tbl-wrap{{overflow-x:auto;margin:14px 0}}table.rep-tbl,table.dt{{width:100%;border-collapse:collapse;font-size:12px;background:#fff}}
 table.rep-tbl th,table.dt th{{background:var(--surface-sand);padding:8px;text-align:left;border-bottom:2px solid var(--gob-cafe)}}
 table.rep-tbl td,table.dt td{{padding:7px 8px;border-bottom:1px solid var(--border-warm)}}
-.explorer{{flex:1;display:flex;flex-direction:column;padding:16px;gap:10px;overflow:hidden}}.exp-bar{{display:flex;gap:10px;background:#fff;padding:10px;border-radius:8px;border:1px solid var(--border-warm)}}
-.exp-bar input{{border:1px solid var(--gob-cafe);border-radius:6px;padding:6px 10px}}.exp-bar button{{background:var(--gob-verde);color:#fff;border:none;border-radius:999px;padding:6px 14px;font-weight:700;cursor:pointer}}
+.explorer{{flex:1;display:flex;flex-direction:column;padding:16px;gap:10px;overflow:hidden}}.exp-bar{{display:flex;gap:10px;align-items:center;background:#fff;padding:10px;border-radius:8px;border:1px solid var(--border-warm)}}
+.exp-bar select,.exp-bar input{{border:1px solid var(--gob-cafe);border-radius:6px;padding:6px 10px;font-size:12px}}.exp-bar button{{background:var(--gob-verde);color:#fff;border:none;border-radius:999px;padding:6px 14px;font-weight:700;cursor:pointer}}
 .exp-tbl-box{{flex:1;overflow:auto;border:1px solid var(--border-warm);border-radius:8px}}iframe.mod-frame{{flex:1;width:100%;height:100%;border:none;background:#fff}}
 </style></head><body>
 <header class="topbar"><div class="kicker-top">{html.escape(args.tema.upper())}</div>
@@ -473,12 +563,15 @@ document.querySelectorAll('#mt button').forEach(b=>b.onclick=async()=>{{document
 document.querySelectorAll('section.pane').forEach(p=>p.classList.remove('active'));b.classList.add('active');
 const p=document.getElementById('tab-'+b.dataset.tab);p.classList.add('active');
 for(const f of p.querySelectorAll('iframe.mod-frame')){{if(!f.dataset.loaded){{f.dataset.loaded='1';f.srcdoc=await dec(f.dataset.mod);}}}}}});
-function rdt(){{const q=(document.getElementById('dt-q').value||'').toLowerCase(),rows=TABLE_DATA.fronts.filter(r=>!q||JSON.stringify(r).toLowerCase().includes(q));
+function curRows(){{const dsEl=document.getElementById('dt-ds');if(!dsEl)return[];const q=(document.getElementById('dt-q').value||'').toLowerCase();
+return (TABLE_DATA[dsEl.value]||[]).filter(r=>!q||JSON.stringify(r).toLowerCase().includes(q));}}
+function rdt(){{const rows=curRows(),cnt=document.getElementById('dt-cnt');if(cnt)cnt.textContent=rows.length+' registros';
 const cols=rows.length?Object.keys(rows[0]):[];document.querySelector('#dt thead').innerHTML='<tr>'+cols.map(c=>`<th>${{c}}</th>`).join('')+'</tr>';
-document.querySelector('#dt tbody').innerHTML=rows.map(r=>'<tr>'+cols.map(c=>`<td>${{r[c]??''}}</td>`).join('')+'</tr>').join('');}}
-document.getElementById('dt-q').oninput=rdt;document.getElementById('dt-csv').onclick=()=>{{const rows=TABLE_DATA.fronts;if(!rows.length)return;
+document.querySelector('#dt tbody').innerHTML=rows.slice(0,400).map(r=>'<tr>'+cols.map(c=>`<td>${{r[c]??''}}</td>`).join('')+'</tr>').join('');}}
+if(document.getElementById('dt-ds')){{document.getElementById('dt-ds').onchange=rdt;document.getElementById('dt-q').oninput=rdt;
+document.getElementById('dt-csv').onclick=()=>{{const ds=document.getElementById('dt-ds').value,rows=curRows();if(!rows.length)return;
 const cols=Object.keys(rows[0]),csv=[cols.join(',')].concat(rows.map(r=>cols.map(c=>`"${{String(r[c]??'').replace(/"/g,'""')}}"`).join(','))).join('\\n');
-const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{{type:'text/csv'}}));a.download='frentes.csv';a.click();}};rdt();
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{{type:'text/csv'}}));a.download=ds+'.csv';a.click();}};rdt();}}
 </script></body></html>"""
     out_html.write_text(portal, encoding="utf-8")
     print(f"OK: Portal HTML generado en {out_html} ({len(mods_gz)} módulos comprimidos)")
@@ -486,17 +579,64 @@ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{{
 
 def cmd_build_deck(args: argparse.Namespace) -> None:
     ws = Path(args.workspace).resolve()
+    rep_dir = ws / "reportes"
     tema = re.sub(r"[^A-Za-z0-9_]+", "_", args.tema.upper()).strip("_")
     html_out = Path(args.output).resolve() if args.output else ws / f"PRESENTACION_{tema}.html"
     pdf_out = Path(args.pdf_out).resolve() if args.pdf_out else ws / f"PRESENTACION_{tema}.pdf"
 
-    tpl = ASSETS_DIR / "plantilla_presentacion_16_9.html"
-    if not tpl.exists():
-        die(f"No existe plantilla 16:9: {tpl}")
-    txt = tpl.read_text(encoding="utf-8")
-    txt = txt.replace("Título principal de la presentación:", f"Radar Cienciométrico: {html.escape(args.tema)}")
-    txt = txt.replace("PROYECTO O DOCUMENTO SECTORIAL · SUBTÍTULO DE REFERENCIA", f"RADAR CIENCIOMÉTRICO · {html.escape(args.tema.upper())}")
-    html_out.write_text(txt, encoding="utf-8")
+    from_html = getattr(args, "from_html", None)
+    if from_html:
+        src_html = Path(from_html).resolve()
+        if not src_html.exists():
+            die(f"No existe HTML personalizado para deck: {src_html}")
+        if src_html != html_out:
+            shutil.copyfile(src_html, html_out)
+    else:
+        theme_name = getattr(args, "theme", "gobmx")
+        if theme_name == "academic":
+            tpl = SKILL_ROOT.parent / "template-informe-tecnico-institucional" / "assets" / "plantilla_presentacion_academic_16_9.html"
+        else:
+            tpl = ASSETS_DIR / "plantilla_presentacion_16_9.html"
+        if not tpl.exists():
+            die(f"No existe plantilla 16:9: {tpl}")
+        txt = tpl.read_text(encoding="utf-8")
+        txt = txt.replace("Título principal de la presentación:", f"{html.escape(args.tema)}")
+        txt = txt.replace("Institución o Dependencia Evaluada", f"{html.escape(args.tema)}")
+        txt = txt.replace("PROYECTO O DOCUMENTO SECTORIAL · SUBTÍTULO DE REFERENCIA", f"{html.escape(args.tema.upper())}")
+
+        # Auto-populate real KPIs and figure from workspace artifacts when available
+        corpus_p = ws / "corpus.parquet"
+        oa_p = rep_dir / "oa_breakdown.json"
+        sdg_p = rep_dir / "sdg_impact_summary.json"
+        if corpus_p.exists():
+            try:
+                cdf = pd.read_parquet(corpus_p)
+                n_docs = len(cdf)
+                fwci_avg = float(pd.to_numeric(cdf["fwci"], errors="coerce").mean()) if "fwci" in cdf.columns else 0.0
+                pct_oa = float((cdf["oa_status"].fillna("closed").str.lower() != "closed").mean() * 100) if "oa_status" in cdf.columns else 0.0
+                txt = txt.replace('<div class="kpi-val">0,000</div>', f'<div class="kpi-val">{n_docs:,}</div>')
+                txt = txt.replace('<div class="kpi-val">0.00 FWCI</div>', f'<div class="kpi-val">{fwci_avg:.2f} FWCI</div>')
+                if sdg_p.exists():
+                    sdg_cov = json.loads(sdg_p.read_text(encoding="utf-8")).get("coverage_pct", 0.0)
+                    txt = txt.replace('<div class="kpi-val">000 SNII</div>', f'<div class="kpi-val">{pct_oa:.1f}% OA</div>')
+                    txt = txt.replace("Claustro Verificado", "Acceso Abierto & ODS")
+                    txt = txt.replace("Niveles C–E y cobertura por departamento", f"Cobertura Agenda 2030: {sdg_cov}%")
+                elif oa_p.exists():
+                    oa_pct = json.loads(oa_p.read_text(encoding="utf-8")).get("oa_percentage", pct_oa)
+                    txt = txt.replace('<div class="kpi-val">000 SNII</div>', f'<div class="kpi-val">{oa_pct:.1f}% OA</div>')
+            except Exception:
+                pass
+        for fig_cand in [rep_dir / "som_clusters_es.png", rep_dir / "som_instituciones" / "som_clusters_es.png", rep_dir / "som_trajectories_es.png", rep_dir / "sdg_grid_es.png"]:
+            if fig_cand.exists():
+                b64_fig = base64.b64encode(fig_cand.read_bytes()).decode("ascii")
+                txt = re.sub(
+                    r'<div class="placeholder-chart">.*?</div>',
+                    f'<img src="data:image/png;base64,{b64_fig}" alt="{html.escape(fig_cand.name)}" />',
+                    txt,
+                    flags=re.DOTALL,
+                )
+                break
+        html_out.write_text(txt, encoding="utf-8")
 
     subprocess.run(
         ["google-chrome", "--headless", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
@@ -508,7 +648,9 @@ def cmd_build_deck(args: argparse.Namespace) -> None:
 
 def cmd_verify_all(args: argparse.Namespace) -> None:
     ws = Path(args.workspace).resolve()
+    rep_dir = ws / "reportes"
     tema = re.sub(r"[^A-Za-z0-9_]+", "_", args.tema.upper()).strip("_")
+    perfil = getattr(args, "perfil", "radar")
     checks = {
         "md": ws / f"REPORTE_RADAR_{tema}.md",
         "docx": ws / f"REPORTE_RADAR_{tema}.docx",
@@ -517,7 +659,7 @@ def cmd_verify_all(args: argparse.Namespace) -> None:
         "deck_html": ws / f"PRESENTACION_{tema}.html",
         "deck_pdf": ws / f"PRESENTACION_{tema}.pdf",
     }
-    report = {}
+    report = {"perfil": perfil}
     errors = []
     for k, p in checks.items():
         exists = p.exists() and p.stat().st_size > 0
@@ -525,6 +667,7 @@ def cmd_verify_all(args: argparse.Namespace) -> None:
         if not exists:
             errors.append(f"Faltante o vacío: {p}")
 
+    mods_found = []
     if checks["portal_html"].exists():
         txt = checks["portal_html"].read_text(encoding="utf-8")
         m = re.search(r"const SUB_HTML_GZ_B64\s*=\s*(\{.*?\});", txt)
@@ -533,9 +676,33 @@ def cmd_verify_all(args: argparse.Namespace) -> None:
             for mk, mv in mods.items():
                 if len(gzip.decompress(base64.b64decode(mv))) < 200:
                     errors.append(f"Módulo corrupto en portal HTML: {mk}")
-            report["portal_modules"] = list(mods.keys())
+            mods_found = list(mods.keys())
+            report["portal_modules"] = mods_found
         else:
             errors.append("No se encontró SUB_HTML_GZ_B64 en el portal HTML")
+
+    if perfil in ("institucion_intl", "institucion_mx"):
+        req_mods = ["alluvial", "fronts_vos", "som_frentes", "som_inst", "som_traj", "kw_vos", "kw_knomap", "geo", "sdg", "oa", "growth"]
+        if perfil == "institucion_mx":
+            req_mods.extend(["vos_snii", "som_snii"])
+        missing_mods = [m for m in req_mods if m not in mods_found]
+        report["missing_required_modules"] = missing_mods
+        if missing_mods:
+            errors.append(f"Módulos faltantes para perfil {perfil}: {', '.join(missing_mods)}")
+
+        req_pngs = ["sdg_grid_es.png", "oa_breakdown_es.png", "growth_kinetics_es.png", "lotka_es.png"]
+        missing_pngs = [fn for fn in req_pngs if not (rep_dir / fn).exists()]
+        if not ((rep_dir / "som_clusters_es.png").exists() or (rep_dir / "som_instituciones" / "som_clusters_es.png").exists()):
+            missing_pngs.append("som_clusters_es.png")
+        report["missing_required_pngs"] = missing_pngs
+        if missing_pngs:
+            errors.append(f"Gráficos 300 DPI faltantes para perfil {perfil}: {', '.join(missing_pngs)}")
+
+        if checks["deck_html"].exists():
+            d_txt = checks["deck_html"].read_text(encoding="utf-8")
+            for bad_tok in ("0,000", "0.00 FWCI", "Reemplace por"):
+                if bad_tok in d_txt:
+                    errors.append(f"Placeholder sin poblar detectado en deck HTML: '{bad_tok}'")
 
     if checks["deck_pdf"].exists():
         info = subprocess.check_output(["pdfinfo", str(checks["deck_pdf"])], text=True)
@@ -545,7 +712,7 @@ def cmd_verify_all(args: argparse.Namespace) -> None:
         if "960 x 540" not in page_sz:
             errors.append(f"Tamaño de página inesperado en deck PDF: {page_sz}")
 
-    out_qa = ws / "reportes" / "qa_entregables.json"
+    out_qa = rep_dir / "qa_entregables.json"
     out_qa.parent.mkdir(parents=True, exist_ok=True)
     out_qa.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     if errors:
@@ -567,13 +734,15 @@ def main() -> None:
     p2.add_argument("--workspace", required=True)
     p2.add_argument("--md", required=True)
     p2.add_argument("--tema", required=True)
+    p2.add_argument("--theme", choices=["gobmx", "academic"], default="gobmx")
     p2.add_argument("--sin-autores", action="store_true")
 
-    p3 = sub.add_parser("build-portal-html", help="Genera portal HTML único GobMX")
+    p3 = sub.add_parser("build-portal-html", help="Genera portal HTML único")
     p3.add_argument("--workspace", required=True)
     p3.add_argument("--md", required=True)
     p3.add_argument("--tema", required=True)
     p3.add_argument("--output")
+    p3.add_argument("--theme", choices=["gobmx", "academic"], default="gobmx")
     p3.add_argument("--sin-autores", action="store_true")
 
     p4 = sub.add_parser("build-deck", help="Genera presentación 16:9 HTML + PDF")
@@ -581,10 +750,13 @@ def main() -> None:
     p4.add_argument("--tema", required=True)
     p4.add_argument("--output")
     p4.add_argument("--pdf-out")
+    p4.add_argument("--from-html", help="Opcional: HTML 16:9 ya poblado para compilar a PDF")
+    p4.add_argument("--theme", choices=["gobmx", "academic"], default="gobmx")
 
     p5 = sub.add_parser("verify-all", help="Audita paridad y salud de todos los entregables")
     p5.add_argument("--workspace", required=True)
     p5.add_argument("--tema", required=True)
+    p5.add_argument("--perfil", choices=["radar", "institucion_intl", "institucion_mx"], default="radar")
 
     args = ap.parse_args()
     if args.cmd == "patch-visuals":

@@ -115,8 +115,11 @@ def load_data(input_file: Optional[str]) -> pd.DataFrame:
 
     # Validar columnas críticas
     if "publication_year" not in df.columns:
-        logger.error("El dataset no cuenta con columna 'publication_year'. Abortando.")
-        sys.exit(1)
+        if "year" in df.columns:
+            df["publication_year"] = df["year"]
+        else:
+            logger.error("El dataset no cuenta con columna 'publication_year' ni 'year'. Abortando.")
+            sys.exit(1)
 
     # Asegurar columna front_id
     if "front_id" not in df.columns:

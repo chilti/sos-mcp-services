@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Presentación Ejecutiva Institucional 16:9</title>
+<style>
+  :root {
+    --canvas-cover:   #F1F5F9;
+    --canvas-slide:   #FFFFFF;
+    --surface-tint:   #EFF6FF;
+    --surface-subtle: #F8FAFC;
+    --border-rule:    #CBD5E1;
+
+    --ink-primary:    #0F172A;
+    --ink-secondary:  #334155;
+    --ink-muted:      #64748B;
+
+    --acad-navy:      #1E3A8A;
+    --acad-indigo:    #4F46E5;
+    --acad-teal:      #0D9488;
+    --acad-emerald:   #15803D;
+    --acad-amber:     #B45309;
+    --acad-crimson:   #BE123C;
+
+    --font-sans:  'Inter', 'Liberation Sans', system-ui, -apple-system, sans-serif;
+    --font-serif: 'Liberation Serif', 'DejaVu Serif', Georgia, serif;
+
+    --slide-w: 1280px;
+    --slide-h: 720px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  body { font-family: var(--font-sans); color: var(--ink-primary); background: #1E293B; line-height: 1.4; }
+
+  @media screen {
+    body { display: flex; flex-direction: column; align-items: center; gap: 28px; padding: 28px 20px 84px; }
+    body.present-mode { padding: 0; gap: 0; background: #0F172A; height: 100vh; justify-content: center; overflow: hidden; }
+    body.present-mode .slide { display: none; transform-origin: center center; }
+    body.present-mode .slide.active { display: flex; }
+    .slide { box-shadow: 0 18px 48px rgba(0, 0, 0, 0.38); border-radius: 4px; }
+    .hud-controls {
+      position: fixed; bottom: 16px; right: 20px; z-index: 9999; display: flex; align-items: center; gap: 8px;
+      background: rgba(15, 23, 42, 0.92); color: #F8FAFC; padding: 8px 14px; border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.14); font-size: 12.5px; box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+    }
+    .hud-btn { background: rgba(255,255,255,0.12); color: #F8FAFC; border: none; border-radius: 999px; padding: 5px 11px; cursor: pointer; font-size: 12px; font-weight: 600; }
+    .hud-btn:hover { background: var(--acad-indigo); }
+    .hud-sep { opacity: 0.35; }
+  }
+
+  @page { size: 960pt 540pt; margin: 0; }
+  @media print {
+    body { background: none !important; padding: 0 !important; margin: 0 !important; }
+    .hud-controls { display: none !important; }
+    .slide { display: flex !important; box-shadow: none !important; border-radius: 0 !important; margin: 0 !important; break-after: page; page-break-after: always; }
+    .slide:last-of-type { break-after: auto; page-break-after: auto; }
+  }
+
+  .slide {
+    width: var(--slide-w); height: var(--slide-h); background: var(--canvas-slide);
+    position: relative; display: flex; flex-direction: column; overflow: hidden;
+    padding: 34px 50px 24px; border-top: 5px solid var(--acad-navy);
+  }
+  .slide.slide-cover { background: var(--canvas-cover); border-top: 7px solid var(--acad-navy); padding: 44px 56px 28px; }
+  .slide.accent-teal    { border-top-color: var(--acad-teal); }
+  .slide.accent-indigo  { border-top-color: var(--acad-indigo); }
+  .slide.accent-emerald { border-top-color: var(--acad-emerald); }
+  .slide.accent-amber   { border-top-color: var(--acad-amber); }
+
+  .slide-header { margin-bottom: 16px; }
+  .kicker { font-size: 11px; font-weight: 700; letter-spacing: 0.13em; text-transform: uppercase; color: var(--acad-indigo); margin-bottom: 5px; }
+  h1.title-main { font-family: var(--font-sans); font-weight: 800; font-size: 29px; line-height: 1.15; color: var(--ink-primary); letter-spacing: -0.015em; }
+  .slide-cover h1.title-main { font-size: 38px; line-height: 1.14; margin-bottom: 10px; }
+  .title-highlight { color: var(--acad-navy); }
+  .subtitle { font-size: 14px; color: var(--ink-secondary); margin-top: 4px; }
+  .slide-cover .subtitle { font-size: 16px; max-width: 1000px; }
+
+  .slide-body { flex: 1; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+  .slide-footer {
+    margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-rule);
+    display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; color: var(--ink-muted); gap: 16px;
+  }
+  .slide-num { font-weight: 700; color: var(--acad-navy); font-size: 11.5px; }
+
+  .kpi-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .kpi-card {
+    background: var(--canvas-slide); border: 1px solid var(--border-rule);
+    border-left: 5px solid var(--acad-navy); border-radius: 10px; padding: 15px 18px;
+  }
+  .kpi-card.teal    { border-left-color: var(--acad-teal); }
+  .kpi-card.emerald { border-left-color: var(--acad-emerald); }
+  .kpi-card.indigo  { border-left-color: var(--acad-indigo); }
+  .kpi-card.amber   { border-left-color: var(--acad-amber); }
+  .kpi-val { font-size: 30px; font-weight: 800; color: var(--ink-primary); line-height: 1.05; }
+  .kpi-label { font-size: 11.5px; font-weight: 700; color: var(--acad-navy); text-transform: uppercase; letter-spacing: 0.05em; margin-top: 5px; }
+  .kpi-sub { font-size: 11.5px; color: var(--ink-muted); margin-top: 3px; }
+
+  .flow-strip {
+    background: var(--canvas-slide); border: 1px solid var(--border-rule); border-radius: 12px;
+    padding: 15px 18px; display: flex; align-items: stretch; justify-content: space-between; gap: 10px;
+  }
+  .flow-step { flex: 1; background: var(--surface-subtle); border: 1px solid var(--border-rule); border-top: 3.5px solid var(--acad-navy); border-radius: 8px; padding: 11px 13px; }
+  .flow-step.teal { border-top-color: var(--acad-teal); }
+  .flow-step.indigo { border-top-color: var(--acad-indigo); }
+  .flow-step.emerald { border-top-color: var(--acad-emerald); }
+  .flow-step-tag { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-muted); margin-bottom: 3px; }
+  .flow-step-title { font-size: 13px; font-weight: 700; color: var(--ink-primary); margin-bottom: 2px; }
+  .flow-step-desc { font-size: 11.2px; color: var(--ink-secondary); }
+  .flow-arrow { font-size: 18px; font-weight: 700; color: var(--acad-indigo); align-self: center; flex-shrink: 0; }
+
+  .split-grid { display: grid; grid-template-columns: 1.32fr 0.96fr; gap: 20px; flex: 1; min-height: 0; }
+  .visual-panel { background: var(--surface-subtle); border: 1px solid var(--border-rule); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; justify-content: space-between; min-height: 0; }
+  .visual-frame { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: hidden; }
+  .visual-frame img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
+  .visual-caption { font-size: 11px; color: var(--ink-muted); margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border-rule); }
+
+  .card-stack { display: flex; flex-direction: column; gap: 11px; justify-content: space-between; min-height: 0; }
+  .info-card { background: var(--surface-tint); border-left: 5px solid var(--acad-navy); border-radius: 8px; padding: 12px 15px; flex: 1; display: flex; flex-direction: column; justify-content: center; }
+  .info-card.teal { border-left-color: var(--acad-teal); }
+  .info-card.amber { border-left-color: var(--acad-amber); }
+  .info-card-title { font-size: 13px; font-weight: 700; color: var(--ink-primary); margin-bottom: 3px; }
+  .info-card p { font-size: 12px; color: var(--ink-secondary); }
+
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; flex: 1; min-height: 0; }
+  .col-card { background: var(--surface-subtle); border: 1px solid var(--border-rule); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .col-head { padding: 11px 13px; color: #fff; font-weight: 700; font-size: 13px; background: var(--acad-navy); }
+  .col-head.teal { background: var(--acad-teal); }
+  .col-head.indigo { background: var(--acad-indigo); }
+  .col-head.emerald { background: var(--acad-emerald); }
+  .col-head.amber { background: var(--acad-amber); }
+  .col-head small { display: block; font-weight: 400; font-size: 10.5px; opacity: 0.9; margin-top: 2px; }
+  .col-body { padding: 12px 13px; flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; font-size: 11.8px; color: var(--ink-secondary); }
+  .col-body ul { padding-left: 15px; display: flex; flex-direction: column; gap: 5px; }
+  .col-metric { background: var(--surface-tint); border-radius: 6px; padding: 6px 9px; font-size: 11px; font-weight: 700; color: var(--acad-navy); }
+
+  table.clean-table { width: 100%; border-collapse: collapse; font-size: 11.5px; background: #fff; }
+  table.clean-table th { text-align: left; padding: 7px 9px; background: var(--surface-tint); color: var(--acad-navy); font-weight: 700; font-size: 10.5px; text-transform: uppercase; border-bottom: 2px solid var(--acad-navy); }
+  table.clean-table td { padding: 6.5px 9px; border-bottom: 1px solid var(--border-rule); color: var(--ink-secondary); }
+  table.clean-table tr:nth-child(even) td { background: var(--surface-subtle); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .takeaway-bar { background: var(--surface-tint); border-left: 5px solid var(--acad-indigo); border-radius: 8px; padding: 10px 14px; font-size: 12px; color: var(--ink-primary); }
+  .placeholder-chart { width: 100%; height: 100%; min-height: 260px; border: 2px dashed var(--acad-navy); border-radius: 8px; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--ink-muted); font-size: 13px; text-align: center; padding: 20px; }
+</style>
+</head>
+<body>
+
+<section class="slide slide-cover">
+  <div class="slide-header">
+    <div class="kicker">EVALUACIÓN CIENCIOMÉTRICA INSTITUCIONAL</div>
+    <h1 class="title-main">
+      Diagnóstico de Desempeño Científico: <br>
+      <span class="title-highlight">Institución o Dependencia Evaluada</span>
+    </h1>
+    <p class="subtitle">
+      Posicionamiento frente a pares homólogos, evolución multidimensional SOM, líneas temáticas, claustro SNII y auditoría de Acceso Abierto.
+    </p>
+  </div>
+  <div class="slide-body" style="justify-content: space-between; margin-top: 8px;">
+    <div class="kpi-row">
+      <div class="kpi-card"><div class="kpi-val">0,000</div><div class="kpi-label">Publicaciones (Periodo)</div><div class="kpi-sub">Volumen total y participación institucional</div></div>
+      <div class="kpi-card teal"><div class="kpi-val">0.00 FWCI</div><div class="kpi-label">Impacto Normalizado</div><div class="kpi-sub">% en Top 10% mundial e índice H</div></div>
+      <div class="kpi-card indigo"><div class="kpi-val">000 SNII</div><div class="kpi-label">Claustro Verificado</div><div class="kpi-sub">Niveles C–E y cobertura por departamento</div></div>
+    </div>
+    <div class="flow-strip">
+      <div class="flow-step"><div class="flow-step-tag">1 · Identidad ROR</div><div class="flow-step-title">Universo y Pares Homólogos</div><div class="flow-step-desc">Desambiguación de dependencias e instituciones pares</div></div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step teal"><div class="flow-step-tag">2 · Perfil SOM</div><div class="flow-step-title">Benchmarking y Trayectoria</div><div class="flow-step-desc">Big SOM comparativo y evolución CMA + Splines</div></div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step indigo"><div class="flow-step-tag">3 · Estructura</div><div class="flow-step-title">Frentes y Redes</div><div class="flow-step-desc">Especialización temática y colaboración VOSviewer</div></div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step emerald"><div class="flow-step-tag">4 · Gobernanza</div><div class="flow-step-title">Plan 1, 3 y 5 Años</div><div class="flow-step-desc">Auditoría APC/OA, relevo SNII y metas verificables</div></div>
+    </div>
+  </div>
+  <footer class="slide-footer">
+    <div>Fuente: Corpus institucional OpenAlex, matrices TlachIA (42+ indicadores), LabSOM y Padrón SNII.</div>
+    <div class="slide-num">01</div>
+  </footer>
+</section>
+
+<section class="slide accent-teal">
+  <div class="slide-header">
+    <div class="kicker">01 · POSICIONAMIENTO MULTIDIMENSIONAL SOM Y TRAYECTORIA</div>
+    <h1 class="title-main">Comparativa frente a instituciones homólogas y evolución temporal</h1>
+    <p class="subtitle">Lectura conjunta de U-Matrix, planos de componentes y trayectoria propia en el espacio neuronal.</p>
+  </div>
+  <div class="slide-body">
+    <div class="split-grid">
+      <div class="visual-panel">
+        <div class="visual-frame">
+          <div class="placeholder-chart"><strong>Mapa SOM Institucional / Trayectoria</strong><span style="margin-top:6px;">Reemplace por som_clusters_es.png o som_trajectories.png</span></div>
+        </div>
+        <div class="visual-caption">Figura 1. Posicionamiento en el clúster de pares comparables (K*, Silhouette s*).</div>
+      </div>
+      <div class="card-stack">
+        <div class="info-card"><div class="info-card-title">1. Fortalezas cardinales</div><p>Dimensiones con mayor densidad en zonas altas del mapa (FWCI, % Top 10%, colaboración).</p></div>
+        <div class="info-card teal"><div class="info-card-title">2. Áreas de atención prioritaria</div><p>Brechas frente al promedio de pares homólogos o dependencia de mega-consorcios.</p></div>
+        <div class="info-card amber"><div class="info-card-title">3. Deriva longitudinal</div><p>Dirección del perfil institucional entre ventanas administrativas recientes.</p></div>
+      </div>
+    </div>
+  </div>
+  <footer class="slide-footer"><div>Fuente: Cartografía LabSOM (som-methodological-expert / som-trajectory-mapping).</div><div class="slide-num">02</div></footer>
+</section>
+
+<section class="slide accent-indigo">
+  <div class="slide-header">
+    <div class="kicker">02 · MATRIZ DE RECOMENDACIONES ESTRATÉGICAS</div>
+    <h1 class="title-main">Hoja de ruta institucional a corto, mediano y largo plazo</h1>
+    <p class="subtitle">Acuerdos sugeridos para órganos colegiados, departamentos académicos y gestión editorial.</p>
+  </div>
+  <div class="slide-body">
+    <div class="grid-4">
+      <div class="col-card"><div class="col-head">Corto Plazo (1 Año)<small>Trazabilidad y Metadatos</small></div><div class="col-body"><ul><li>Homologar afiliaciones ROR y perfiles académicos.</li><li>Fortalecer repositorios institucionales verdes.</li></ul><div class="col-metric">Meta: 100% Cobertura ROR</div></div></div>
+      <div class="col-card"><div class="col-head teal">Mediano Plazo (3 Años)<small>Redes e Impacto</small></div><div class="col-body"><ul><li>Impulsar frentes emergentes con mayor FWCI.</li><li>Reducir endogamia de colaboración interna.</li></ul><div class="col-metric">Meta: +Top 10% Mundial</div></div></div>
+      <div class="col-card"><div class="col-head indigo">Largo Plazo (5 Años)<small>Relevo Generacional</small></div><div class="col-body"><ul><li>Consolidar promoción SNII de Candidatos y Nivel I.</li><li>Diversificar alianzas estratégicas internacionales.</li></ul><div class="col-metric">Meta: Equilibrio Claustro</div></div></div>
+      <div class="col-card"><div class="col-head emerald">Sostenibilidad APC<small>Economía Editorial</small></div><div class="col-body"><ul><li>Priorizar revistas Diamante y acuerdos transformativos.</li><li>Monitorear gasto comercial APC anual en USD.</li></ul><div class="col-metric">Meta: Optimización APC</div></div></div>
+    </div>
+    <div class="takeaway-bar"><strong>Entregables integrados:</strong> Informe completo en Markdown, Word (<code>.docx</code>), PDF (<code>.pdf</code>) y Portal HTML único interactivo con tablas buscables por dependencia.</div>
+  </div>
+  <footer class="slide-footer"><div>Fuente: Síntesis diagnóstica del informe técnico institucional.</div><div class="slide-num">03</div></footer>
+</section>
+
+<div class="hud-controls">
+  <button class="hud-btn" onclick="togglePresent()">Modo Presentación</button>
+  <span class="hud-sep">|</span>
+  <button class="hud-btn" onclick="stepSlide(-1)">← Anterior</button>
+  <span id="hudCounter">Vista Completa (3 láminas base)</span>
+  <button class="hud-btn" onclick="stepSlide(1)">Siguiente →</button>
+</div>
+<script>
+  let presentMode = false, idx = 0;
+  const slides = Array.from(document.querySelectorAll('.slide')), counterEl = document.getElementById('hudCounter');
+  function renderSlide() {
+    slides.forEach((s, i) => {
+      s.classList.toggle('active', i === idx);
+      s.style.transform = (presentMode && i === idx) ? `scale(${Math.min((window.innerWidth-24)/1280,(window.innerHeight-24)/720)})` : '';
+    });
+    counterEl.textContent = presentMode ? `Lámina ${String(idx+1).padStart(2,'0')} / ${String(slides.length).padStart(2,'0')}` : `Vista Completa (${slides.length} láminas)`;
+  }
+  function togglePresent() { presentMode = !presentMode; document.body.classList.toggle('present-mode', presentMode); renderSlide(); }
+  function stepSlide(d) { if (!presentMode) togglePresent(); idx = (idx + d + slides.length) % slides.length; renderSlide(); }
+  window.addEventListener('resize', () => { if (presentMode) renderSlide(); });
+  window.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); stepSlide(1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); stepSlide(-1); }
+    else if (e.key === 'Escape' && presentMode) togglePresent();
+  });
+</script>
+</body>
+</html>
+

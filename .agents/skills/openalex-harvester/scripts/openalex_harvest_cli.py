@@ -179,6 +179,15 @@ def map_openalex_work_to_canonical(work: Dict[str, Any]) -> Dict[str, Any]:
             percentile_val = float(percentile_val)
         except (ValueError, TypeError):
             percentile_val = None
+    is_top_10 = bool(percentile_data.get("is_in_top_10_percent")) or (percentile_val is not None and percentile_val >= 0.90)
+    is_top_1 = bool(percentile_data.get("is_in_top_1_percent")) or (percentile_val is not None and percentile_val >= 0.99)
+
+    sdgs_raw = work.get("sustainable_development_goals") or []
+    sdg_ids_str = ";".join(
+        str(g.get("id", "")).rstrip("/").split("/")[-1]
+        for g in sdgs_raw
+        if isinstance(g, dict) and g.get("id")
+    )
             
     apc_paid_usd = None
     apc_paid_data = work.get("apc_paid")
@@ -215,6 +224,9 @@ def map_openalex_work_to_canonical(work: Dict[str, Any]) -> Dict[str, Any]:
         "is_oa": is_oa,
         "fwci": fwci,
         "percentile": percentile_val,
+        "is_top_10": is_top_10,
+        "is_top_1": is_top_1,
+        "sdg_ids": sdg_ids_str,
         "apc_paid_usd": apc_paid_usd,
         "language": language,
         "references": references_str

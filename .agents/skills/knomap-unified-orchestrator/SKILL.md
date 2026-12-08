@@ -56,7 +56,7 @@ All Stage 2 skills read `./corpus.parquet` directly:
 2. **Static SOM and Comparable Peers (`som-methodological-expert`):**
    - `scripts/som_pipeline_cli.py --input ./matrices/indicadores_som.parquet --grid-type big --state-out ./reports/som_state.json --html-out ./reports/som_dashboard.html --diagnosis-out ./reports/som_diagnosis.json`
 3. **Continuous Trajectory SOM (`som-trajectory-mapping`):**
-   - `scripts/som_trajectory_cli.py --input ./matrices/series_cma_som.parquet --grid-type big --top-entities 5 --html-out ./reports/som_trajectories.html --json-out ./reports/som_trajectories.json`
+   - `scripts/som_trajectory_cli.py --input ./matrices/series_cma_som.parquet --grid-type big --top-entities 4 --html-out ./reports/som_trajectories.html --json-out ./reports/som_trajectories.json`
 4. **Warm-Start Longitudinal SOM (`neural-longitudinal-mapping`):**
    - `scripts/neural_longitudinal_cli.py prepare` + `train` (Big SOM dimensions) + `analyze` over `./matrices/periodos_som.parquet`.
 5. **Executive Visualizer (`openalex-mexico-visualizer`):**
