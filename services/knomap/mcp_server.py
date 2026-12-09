@@ -4,21 +4,17 @@ from pathlib import Path
 
 # Configurar sys.path para sos-mcp-services y KnoMap Engine
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
-KNOMAP_CANDIDATES = [
-    Path(__file__).resolve().parent / "engine",
-    Path(r"c:\Users\jlja\Documents\Proyectos\knomap\engine"),
-    Path(__file__).resolve().parent.parent.parent.parent / "knomap" / "engine",
-    Path("/home/labsom/knomap/engine")
-]
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
 
-sys_paths = [str(BASE_DIR)]
-for cand in KNOMAP_CANDIDATES:
-    if cand.exists():
-        sys_paths.extend([str(cand), str(cand / "lib")])
-
-for p in sys_paths:
-    if p not in sys.path:
-        sys.path.insert(0, p)
+try:
+    import knomap_engine  # noqa: F401
+except ImportError:
+    local_engine = Path(__file__).resolve().parent / "engine"
+    if local_engine.exists():
+        for p in (str(local_engine), str(local_engine / "lib")):
+            if p not in sys.path:
+                sys.path.insert(0, p)
 
 try:
     from fastmcp import FastMCP

@@ -10,6 +10,10 @@ try:
 except ImportError:
     from mcp.server.fastmcp import FastMCP
 
+from services.openalex.tools.global_tools import (
+    openalex_global_aggregate,
+    openalex_global_search_works,
+)
 from services.openalex.tools.mexico_tools import (
     openalex_get_institution,
     openalex_search_authors,
@@ -36,31 +40,42 @@ from services.openalex.tools.viz_tools import (
     openalex_plot_scientific_vocabulary,
     openalex_plot_coauthra_network,
 )
+import re
+from pathlib import Path
 from starlette.responses import FileResponse, Response
 from starlette.requests import Request
 
 mcp = FastMCP("openalex-clickhouse-gateway")
 
-REPORTS_DIR = os.path.abspath(os.path.join(BASE_DIR, "reports"))
-os.makedirs(REPORTS_DIR, exist_ok=True)
+REPORTS_DIR = Path(os.path.abspath(os.path.join(BASE_DIR, "reports"))).resolve()
+REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,64}$")
 
-@mcp.custom_route("/reports/{filename:path}", methods=["GET"])
+
+@mcp.custom_route("/reports/{session_or_user_id}/{filename:path}", methods=["GET"])
 async def serve_report(request: Request) -> Response:
-    filename = request.path_params.get("filename", "")
-    safe_path = os.path.abspath(os.path.join(REPORTS_DIR, filename))
-    if not safe_path.startswith(REPORTS_DIR):
+    session_id = (request.path_params.get("session_or_user_id") or "").strip()
+    filename = (request.path_params.get("filename") or "").strip()
+    if not SESSION_ID_RE.match(session_id) or not filename:
         return Response("Forbidden", status_code=403)
-    if not os.path.isfile(safe_path):
+
+    session_dir = (REPORTS_DIR / session_id).resolve()
+    safe_path = (session_dir / filename).resolve()
+    if not safe_path.is_relative_to(session_dir):
+        return Response("Forbidden", status_code=403)
+    if not safe_path.is_file():
         return Response(f"Report '{filename}' not found", status_code=404)
     return FileResponse(
-        safe_path,
+        str(safe_path),
         headers={
             "Access-Control-Allow-Origin": "*",
             "Cache-Control": "no-cache",
-        }
+        },
     )
 
-# Registro de Herramientas Analíticas OpenAlex México
+# Registro de Herramientas Analíticas OpenAlex (México + Global)
+mcp.tool()(openalex_global_search_works)
+mcp.tool()(openalex_global_aggregate)
 mcp.tool()(openalex_get_institution)
 mcp.tool()(openalex_search_authors)
 mcp.tool()(openalex_search_works)

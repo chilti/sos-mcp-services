@@ -9,7 +9,7 @@ class DatabaseSettings(BaseModel):
     clickhouse_host: str = os.getenv("CLICKHOUSE_HOST", os.getenv("CH_HOST", "10.90.0.87"))
     clickhouse_port: int = int(os.getenv("CLICKHOUSE_PORT", os.getenv("CH_PORT", 8124)))
     clickhouse_user: str = os.getenv("CLICKHOUSE_USER", os.getenv("CH_USER", "rag_user"))
-    clickhouse_password: str = os.getenv("CLICKHOUSE_PASSWORD", os.getenv("CH_PASSWORD", "$$B3tt3r-R4g-3veR-d0N3++"))
+    clickhouse_password: str = os.getenv("CLICKHOUSE_PASSWORD", os.getenv("CH_PASSWORD", ""))
     clickhouse_database: str = os.getenv("CLICKHOUSE_DATABASE", os.getenv("CH_DATABASE", "rag"))
     openalex_api_url: str = os.getenv("OPENALEX_API_URL", "http://localhost:5012")
 

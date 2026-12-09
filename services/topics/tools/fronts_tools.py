@@ -5,8 +5,8 @@ from typing import Dict, Any, List, Optional
 import pandas as pd
 from shared.clickhouse import execute_safe_query
 
-CACHE_FRONTS_DIR = Path("/mnt/expansion/desplegados/Topics/data/cache_fronts")
-CACHE_TEMAS_DIR = Path("/mnt/expansion/desplegados/Topics/data/cache_temas")
+CACHE_FRONTS_DIR = Path(os.getenv("CACHE_FRONTS_DIR", "./data/cache_fronts"))
+CACHE_TEMAS_DIR = Path(os.getenv("CACHE_TEMAS_DIR", "./data/cache_temas"))
 
 
 def _slugify(name: str) -> str:
