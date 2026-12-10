@@ -19,7 +19,16 @@ import requests
 from sklearn.metrics import cohen_kappa_score
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common_io import load_env_vars, load_or_create_config, norm_doi, norm_oa_id, phase_dir, resolve_llm_credentials, resolve_workdir
+from common_io import (
+    load_env_vars,
+    load_or_create_config,
+    norm_doi,
+    norm_oa_id,
+    phase_dir,
+    resolve_analytical_intent,
+    resolve_llm_credentials,
+    resolve_workdir,
+)
 
 
 def get_top3_green_neighbors(target_indices: np.ndarray, vecs: np.ndarray, df: pd.DataFrame) -> dict[int, list[str]]:
@@ -42,14 +51,19 @@ def get_top3_green_neighbors(target_indices: np.ndarray, vecs: np.ndarray, df: p
 def build_dynamic_judge_prompt(cfg: dict, facets_init: dict) -> str:
     topic_en = cfg["domain"]["seed_topic_en"]
     topic_es = cfg["domain"]["seed_topic_es"]
+    intent_info = resolve_analytical_intent(cfg)
+    notes = intent_info["notes"] or str(facets_init.get("intent_notes") or "").strip()
+    notes_block = f"Researcher Objective Notes: {notes}\n" if notes else ""
     inc_rule = facets_init.get("scope_inclusion_criteria") or f"Direct theoretical, clinical, methodological, or empirical study centered on {topic_en}."
     exc_rule = facets_init.get("scope_exclusion_traps") or f"Homonyms or tangential mentions where {topic_en} is not the primary object of study."
     return (
         f"You are a senior domain & scientometrics expert performing boundary triage for the field '{topic_en}' / '{topic_es}'.\n"
-        f"Classify EACH work_uid strictly into one of 3 classes:\n"
-        f"- INCLUDE_CORE: {inc_rule} The target field ('{topic_en}' / '{topic_es}') MUST be the primary object, population, or system under investigation (not merely a secondary application example, background citation, or generic tool).\n"
-        f"- INCLUDE_PERIPHERY: Legitimate interdisciplinary bridge where '{topic_en}' is substantively analyzed alongside another scientific discipline, but is not a pure single-domain study.\n"
-        f"- EXCLUDE: {exc_rule} Also EXCLUDE works where terms appear only as lexical homonyms, incidental keywords, or unrelated disciplinary contexts.\n"
+        f"Analytical Intent: {intent_info['label']} ({intent_info['key']}) — {intent_info['phase0_guidance']}\n"
+        f"{notes_block}"
+        f"Classify EACH work_uid strictly into one of 3 classes according to this analytical intent:\n"
+        f"- INCLUDE_CORE: {inc_rule} Policy/Intent rule: {intent_info['core_rule']}\n"
+        f"- INCLUDE_PERIPHERY: {intent_info['periphery_rule']} ('{topic_en}' is substantively connected alongside another scientific discipline).\n"
+        f"- EXCLUDE: {exc_rule} Policy/Intent rule: {intent_info['exclude_rule']}\n"
         "Use top3_green_neighbors carefully when abstract is '[NO ABSTRACT]'.\n"
         'Return strict JSON: {"decisions": {"WORK_UID": {"label": "INCLUDE_CORE|INCLUDE_PERIPHERY|EXCLUDE", "reason": "short phrase"}}}'
     )
@@ -481,11 +495,14 @@ def main() -> None:
     gray_df = df[df["zona_triaje"] == "ZONA_GRIS"]
     evaluated_gray = gray_df[gray_df["llm_decision"] != "NOT_EVALUATED"]
     fb_count = int((evaluated_gray["llm_reason"] == "auto_margin_fallback").sum()) if not evaluated_gray.empty else 0
+    intent_info = resolve_analytical_intent(cfg)
     summary = {
         "judge_mode": args.judge_mode,
         "llm_model": llm_model if args.judge_mode == "local_llm" else "agent",
         "llm_base_url": llm_url if args.judge_mode == "local_llm" else "",
         **perf_stats,
+        "analytical_intent": intent_info["key"],
+        "intent_notes": intent_info["notes"],
         "zona_gris_total": int(len(gray_df)),
         "zona_gris_evaluated": int(len(evaluated_gray)),
         "fallback_count": fb_count,

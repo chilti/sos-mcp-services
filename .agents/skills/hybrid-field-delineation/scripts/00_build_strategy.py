@@ -24,7 +24,18 @@ import pandas as pd
 from sklearn.feature_extraction.text import CountVectorizer, ENGLISH_STOP_WORDS
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common_io import filter_safe_homonyms, load_env_vars, load_or_create_config, load_query_validator, phase_dir, probe_llm_endpoint, resolve_llm_credentials, resolve_workdir
+from common_io import (
+    ANALYTICAL_INTENT_PROFILES,
+    filter_safe_homonyms,
+    load_env_vars,
+    load_or_create_config,
+    load_query_validator,
+    phase_dir,
+    probe_llm_endpoint,
+    resolve_analytical_intent,
+    resolve_llm_credentials,
+    resolve_workdir,
+)
 
 
 def http_get_json(url: str, timeout: int = 30) -> dict:
@@ -87,16 +98,23 @@ def llm_chat_json(base_url: str, api_key: str, model: str, system_prompt: str, u
     return {}
 
 
-def default_rule_facets(topic_en: str, topic_es: str, is_bio: bool) -> dict[str, Any]:
-    """Deterministic zero-LLM fallback facets derived directly from the user's seed topic."""
+def default_rule_facets(topic_en: str, topic_es: str, is_bio: bool, cfg: dict | None = None) -> dict[str, Any]:
+    """Deterministic zero-LLM fallback facets derived directly from the user's seed topic and analytical intent."""
     words_en = [w for w in re.findall(r"[a-zA-Z0-9\-]{3,}", topic_en.lower()) if w not in {"and", "the", "for", "with", "from"}]
     words_es = [w for w in re.findall(r"[a-zA-ZáéíóúñÁÉÍÓÚÑ0-9\-]{3,}", topic_es.lower()) if w not in {"de", "del", "las", "los", "para", "con"}]
+    intent_info = resolve_analytical_intent(cfg)
+    notes_suffix = f" Researcher objective notes: {intent_info['notes']}" if intent_info["notes"] else ""
+    extra_q = [f"{topic_en} policy", f"{topic_en} epidemiology"] if intent_info["key"] == "public_policy" else (
+        [f"{topic_en} technology", f"{topic_en} device"] if intent_info["key"] == "tech_foresight" else [f"{topic_en} research", f"{topic_en} clinical" if is_bio else f"{topic_en} applications"]
+    )
     return {
-        "topic_search_queries": list(dict.fromkeys([topic_en, *words_en[:5], f"{topic_en} research", f"{topic_en} clinical" if is_bio else f"{topic_en} applications"])),
+        "analytical_intent": intent_info["key"],
+        "intent_notes": intent_info["notes"],
+        "topic_search_queries": list(dict.fromkeys([topic_en, *words_en[:5], *extra_q])),
         "anatomical_anchors_en": list(dict.fromkeys([topic_en.lower(), *words_en[:6]])),
         "anatomical_anchors_es": list(dict.fromkeys([topic_es.lower(), *words_es[:6]])),
-        "scope_inclusion_criteria": f"Direct theoretical, empirical, methodological, or applied research centered on {topic_en}.",
-        "scope_exclusion_traps": f"Homonyms, metaphorical uses, or tangential mentions where {topic_en} is not the primary object of study.",
+        "scope_inclusion_criteria": f"Target field: {topic_en}. {intent_info['core_rule']}{notes_suffix}",
+        "scope_exclusion_traps": f"For {topic_en}: {intent_info['exclude_rule']}",
         "lexical_homonyms_to_avoid": [],
         "mesh_root_terms": [],
     }
@@ -105,22 +123,25 @@ def default_rule_facets(topic_en: str, topic_es: str, is_bio: bool) -> dict[str,
 def generate_initial_discovery_facets(cfg: dict, api_key: str, out_dir: Path, llm_mode: str) -> dict[str, Any]:
     dom = cfg["domain"]
     ep = cfg["endpoints"]
+    intent_info = resolve_analytical_intent(cfg)
+    notes_line = f'\n- Researcher boundary notes: "{intent_info["notes"]}"' if intent_info["notes"] else ""
     sys_p = (
         "You are an expert scientometrician and information retrieval specialist. "
-        "Given any scientific field/topic, return ONLY strict valid JSON containing bilingual discovery facets "
-        "with zero domain assumptions outside what the topic requires."
+        "Given any scientific field/topic and the researcher's explicit analytical intent, return ONLY strict valid JSON "
+        "containing bilingual discovery facets calibrated to that boundary criterion."
     )
     usr_p = f"""Design initial clean-room OpenAlex discovery facets for:
 - English topic: "{dom['seed_topic_en']}"
 - Spanish topic: "{dom['seed_topic_es']}"
 - Biomedical domain flag: {dom.get('is_biomedical', False)}
+- Analytical intent: "{intent_info['key']}" ({intent_info['label']}) — {intent_info['phase0_guidance']}{notes_line}
 
 Return JSON with keys:
-- "topic_search_queries": 12-16 short English search phrases (1-2 words each; if the topic has multiple subfields separated by commas or 'and', output separate atomic 1-2 word queries per subfield and NEVER combine 3+ concepts into a single phrase because OpenAlex /topics uses strict AND matching).
+- "topic_search_queries": 12-16 short English search phrases (1-2 words each; align discovery axes with the analytical intent; if the topic has multiple subfields separated by commas or 'and', output separate atomic 1-2 word queries per subfield and NEVER combine 3+ concepts into a single phrase because OpenAlex /topics uses strict AND matching).
 - "anatomical_anchors_en": 4-8 core English anchor phrases/roots identifying the domain when coupled with ambiguous terms.
 - "anatomical_anchors_es": 4-8 core Spanish anchor phrases/roots.
-- "scope_inclusion_criteria": 2-sentence inclusive rubric for Phase 4 judging. CRITICAL: If the topic lists multiple subfields or axes separated by commas, '/', or 'and' (e.g., "A, B and C"), treat them as an INCLUSIVE UNION (works centered on A OR B OR C), NEVER as an intersection requiring all subfields simultaneously, and NEVER add a trailing 'provided that' clause tying one subfield to another.
-- "scope_exclusion_traps": 2-sentence exclusion rubric describing likely homonyms or adjacent false positives (NEVER exclude core works of one named subfield just because they do not address the other named subfields).
+- "scope_inclusion_criteria": 2-sentence inclusive rubric for Phase 4 judging explicitly reflecting the analytical intent ({intent_info['label']}) and researcher notes. CRITICAL: If the topic lists multiple subfields or axes separated by commas, '/', or 'and' (e.g., "A, B and C"), treat them as an INCLUSIVE UNION (works centered on A OR B OR C), NEVER as an intersection requiring all subfields simultaneously, and NEVER add a trailing 'provided that' clause tying one subfield to another.
+- "scope_exclusion_traps": 2-sentence exclusion rubric describing likely homonyms or adjacent false positives under this analytical intent (NEVER exclude core works of one named subfield just because they do not address the other named subfields).
 - "lexical_homonyms_to_avoid": 6-12 short English/Spanish homonyms from OTHER disciplines (NEVER include core terms or subfields of the target topic).
 - "mesh_root_terms": 3-6 official MeSH headings if biomedical (else empty list []).
 """
@@ -129,6 +150,8 @@ Return JSON with keys:
         if res and "topic_search_queries" in res:
             prot = [dom["seed_topic_en"], dom["seed_topic_es"], *(res.get("anatomical_anchors_en") or []), *(res.get("anatomical_anchors_es") or [])]
             res["lexical_homonyms_to_avoid"] = filter_safe_homonyms(res.get("lexical_homonyms_to_avoid") or [], prot)
+            res["analytical_intent"] = intent_info["key"]
+            res["intent_notes"] = intent_info["notes"]
             return res
 
     if llm_mode == "agent":
@@ -136,7 +159,7 @@ Return JSON with keys:
         pdir.mkdir(parents=True, exist_ok=True)
         (pdir / "01_facets_prompt.json").write_text(json.dumps({"system": sys_p, "user": usr_p, "target_file": str(out_dir / "facets_init.json")}, indent=2), encoding="utf-8")
         print("  [Host-Agent Mode] No local LLM used; generated deterministic facets baseline + prompt in agent_prompts/01_facets_prompt.json.")
-    return default_rule_facets(dom["seed_topic_en"], dom["seed_topic_es"], bool(dom.get("is_biomedical")))
+    return default_rule_facets(dom["seed_topic_en"], dom["seed_topic_es"], bool(dom.get("is_biomedical")), cfg=cfg)
 
 
 def expand_atomic_subaxis_queries(seed_topic_en: str, anchors: list[str] | None = None) -> tuple[list[str], list[str]]:
@@ -246,9 +269,12 @@ def classify_topics(topics_df: pd.DataFrame, cfg: dict, facets_init: dict, api_k
         topics_df["llm_reason"] = "lexical_relevance_fallback"
         return topics_df
 
+    intent_info = resolve_analytical_intent(cfg)
+    notes_clause = f" Researcher boundary notes: {intent_info['notes']}." if intent_info["notes"] else ""
     sys_p = (
-        f"You are classifying OpenAlex Topics for the scientific field '{topic_en}'. "
-        "Keep cross-disciplinary topics relevant to this domain even outside its main primary discipline (no domain cutoff). "
+        f"You are classifying OpenAlex Topics for the scientific field '{topic_en}' under analytical intent "
+        f"'{intent_info['label']}' ({intent_info['phase0_guidance']}).{notes_clause} "
+        "Keep cross-disciplinary topics relevant to this domain and intent even outside its primary macro-discipline (no domain cutoff). "
         "Return strict JSON: {\"items\": [{\"topic_id\": \"...\", \"class\": \"INCLUDE_CORE|INCLUDE_ADJACENT|EXCLUDE\", \"reason\": \"...\"}]}"
     )
     decisions: dict[str, tuple[str, str]] = {}
@@ -876,6 +902,18 @@ def main() -> None:
     parser.add_argument("--config", type=str, default=None)
     parser.add_argument("--topic-en", type=str, default=None)
     parser.add_argument("--topic-es", type=str, default=None)
+    parser.add_argument(
+        "--intent",
+        choices=list(ANALYTICAL_INTENT_PROFILES.keys()),
+        default=None,
+        help="Analytical intent governing boundary criteria (comprehensive_mapping | disciplinary_evaluation | public_policy | tech_foresight)",
+    )
+    parser.add_argument(
+        "--intent-notes",
+        type=str,
+        default=None,
+        help="Optional free-text researcher objective clarifying borderline cases (e.g. 'Include urban PM2.5 exposure with respiratory hospitalization outcomes')",
+    )
     parser.add_argument("--year-from", type=int, default=None)
     parser.add_argument("--year-to", type=int, default=None)
     parser.add_argument("--country", type=str, default=None, help="Optional ISO-2 code e.g. MX, BR, US, or '' for Global")
@@ -899,6 +937,7 @@ def main() -> None:
         country_name=args.country_name, biomedical=bio_flag,
         llm_base_url=args.llm_base_url, llm_model=args.llm_model,
         embedding_base_url=args.embedding_base_url, embedding_model=args.embedding_model,
+        analytical_intent=args.intent, intent_notes=args.intent_notes,
     )
     env = load_env_vars(wd, cfg)
     llm_url, api_key, llm_model, llm_conc = resolve_llm_credentials(cfg, env)

@@ -68,10 +68,20 @@ def get_clickhouse_client():
     """Obtain a ClickHouse client connected to the configured local/remote host."""
     if clickhouse_connect is None:
         return None
+    try:
+        from dotenv import load_dotenv
+        from pathlib import Path
+        for _parent in Path(__file__).resolve().parents:
+            _env_candidate = _parent / ".env"
+            if _env_candidate.exists():
+                load_dotenv(_env_candidate)
+                break
+    except ImportError:
+        pass
     host = os.getenv("CLICKHOUSE_HOST", os.getenv("CH_HOST", "10.90.0.87"))
     port = int(os.getenv("CLICKHOUSE_PORT", os.getenv("CH_PORT", "8124")))
     user = os.getenv("CLICKHOUSE_USER", os.getenv("CH_USER", "rag_user"))
-    pwd_raw = os.getenv("CLICKHOUSE_PASSWORD", os.getenv("CH_PASSWORD", "$B3tt3r-R4g-3veR-d0N3++"))
+    pwd_raw = os.getenv("CLICKHOUSE_PASSWORD", os.getenv("CH_PASSWORD", ""))
     password = pwd_raw.replace("$$", "$")
     database = os.getenv("CLICKHOUSE_DATABASE", os.getenv("CH_DATABASE", "rag"))
     try:

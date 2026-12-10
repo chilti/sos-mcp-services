@@ -5,6 +5,8 @@ domain:
   project_slug: "custom_field"
   seed_topic_en: "Your Scientific Topic"
   seed_topic_es: "Tu tema cientifico"
+  analytical_intent: "comprehensive_mapping"  # comprehensive_mapping | disciplinary_evaluation | public_policy | tech_foresight
+  intent_notes: ""                            # Optional researcher objective clarifying boundary cases (e.g. environmental determinants vs clinical-only)
   is_biomedical: false
   mesh_root_terms: []
 

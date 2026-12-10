@@ -171,6 +171,8 @@ class QueryTranspiler:
         self.facets = self.blocks
         self.filters = spec.get("filters", {})
         self.title = spec.get("project_title", msg["default_title"])
+        self.analytical_intent = str(spec.get("analytical_intent") or "comprehensive_mapping").strip()
+        self.intent_notes = str(spec.get("intent_notes") or "").strip()
 
     def to_wos(self) -> str:
         block_clauses = []
@@ -405,14 +407,15 @@ class QueryTranspiler:
             y_end = self.filters.get("year_end", "N/D")
             doc_types = ", ".join(self.filters.get("doc_types", [])) or "No especificado"
 
+            intent_desc_es = f"Intención analítica declarada: `{self.analytical_intent}`" + (f" ({self.intent_notes}). " if self.intent_notes else ". ")
             md = f"# Auditoría de Delimitación Bibliométrica bajo la Directriz GLOBAL (ISSI)\n"
-            md += f"**Proyecto:** {self.title}\n\n"
+            md += f"**Proyecto:** {self.title} | **Intención Analítica:** `{self.analytical_intent}`\n\n"
             md += "> *Basado en: International Society for Scientometrics and Informetrics (ISSI) / ScholCommLab (2023-2024). "
             md += "GLOBAL: Guidance List for repOrting Bibliometric AnaLyses.*\n\n"
             md += "## Lista de Verificación de Delimitación y Recolección de Datos\n\n"
             md += "| Dimensión GLOBAL | Ítem de Auditoría | Estado | Especificación Metodológica |\n"
             md += "|---|---|:---:|---|\n"
-            md += f"| **1. Justificación Conceptual** | Delimitación del dominio y preguntas | ✅ | Descomposición en {len(self.blocks)} bloques conceptuales ortogonales (Building Blocks). |\n"
+            md += f"| **1. Justificación Conceptual e Intención** | Propósito analítico y delimitación del dominio | ✅ | {intent_desc_es}Descomposición en {len(self.blocks)} bloques conceptuales ortogonales (Building Blocks). |\n"
             md += "| **2. Fuentes y Snapshot** | Declaración de bases y fecha de corte | ℹ️ | Transpilación multi-base (OpenAlex API, WoS, Scopus, PubMed). *Registrar fecha y huso horario exacto en la extracción final.* |\n"
             md += "| **3. Delimitación de Campo** | Ecuación exacta y etiquetas de campo | ✅ | Sintaxis calibrada con etiquetas específicas (`title_and_abstract.search`, `TS=`, `TITLE-ABS-KEY()`, `[tiab]`). |\n"
             md += "| **4. Selección de Descriptores** | Vocabularios controlados y sinónimos | ✅ | Integración multi-esquema: MeSH, Topics de OpenAlex y vocabulario técnico no controlado. |\n"
@@ -428,14 +431,15 @@ class QueryTranspiler:
             y_end = self.filters.get("year_end", "N/A")
             doc_types = ", ".join(self.filters.get("doc_types", [])) or "Not specified"
 
+            intent_desc_en = f"Declared analytical intent: `{self.analytical_intent}`" + (f" ({self.intent_notes}). " if self.intent_notes else ". ")
             md = f"# Bibliometric Delineation Audit under the GLOBAL (ISSI) Guideline\n"
-            md += f"**Project:** {self.title}\n\n"
+            md += f"**Project:** {self.title} | **Analytical Intent:** `{self.analytical_intent}`\n\n"
             md += "> *Based on: International Society for Scientometrics and Informetrics (ISSI) / ScholCommLab (2023-2024). "
             md += "GLOBAL: Guidance List for repOrting Bibliometric AnaLyses.*\n\n"
             md += "## Field Delineation and Data Collection Checklist\n\n"
             md += "| GLOBAL Dimension | Audit Item | Status | Methodological Specification |\n"
             md += "|---|---|:---:|---|\n"
-            md += f"| **1. Conceptual Rationale** | Domain delineation and research questions | ✅ | Decomposed into {len(self.blocks)} orthogonal conceptual blocks (Building Blocks). |\n"
+            md += f"| **1. Conceptual Rationale & Intent** | Analytical purpose and domain boundary | ✅ | {intent_desc_en}Decomposed into {len(self.blocks)} orthogonal conceptual blocks (Building Blocks). |\n"
             md += "| **2. Sources & Snapshot** | Database declaration and cutoff date | ℹ️ | Multi-database transpilation (OpenAlex API, WoS, Scopus, PubMed). *Record exact extraction date and time zone upon final harvest.* |\n"
             md += "| **3. Field Delineation** | Exact search string and field tags | ✅ | Calibrated syntax with specific field tags (`title_and_abstract.search`, `TS=`, `TITLE-ABS-KEY()`, `[tiab]`). |\n"
             md += "| **4. Descriptor Selection** | Controlled vocabularies and synonyms | ✅ | Multi-scheme integration: MeSH, OpenAlex Topics, and uncontrolled technical vocabulary. |\n"

@@ -35,6 +35,9 @@ The agent operates under the **Workspace-First** principle (`./corpus.parquet` $
 
 To preserve the punchiness of a 2-to-4-page document for decision-makers, the agent applies the following rules:
 
+0. **Sectoral Reality Grounding & Specialist Co-Design ([`domain-expert-codesign`](../domain-expert-codesign/SKILL.md)):**
+   - Read `./domain_context.yaml` to anchor the Policy Brief's central trade-off against the sector's real-world benchmark (e.g., national disease burden in health; value-chain stages, patents, and industrial relocation in strategic technologies; territorial vulnerability in sustainability) and incorporate domain-specialist validation when `has_domain_experts: true`.
+
 1. **Focus on the Public Policy Problem:**
    - Select from the laboratory **only the indicators and dimensions that directly underpin the public policy trade-off posed by the user** (e.g., if the Policy Brief addresses frontier science funding or transitioning to Diamond Open Access, prioritize those metrics and omit peripheral analyses that would distract the decision-maker).
 2. **Selection of SOM Dimensions with Maximum Normative Clarity:**

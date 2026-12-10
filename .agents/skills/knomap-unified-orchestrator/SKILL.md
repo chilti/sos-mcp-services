@@ -22,7 +22,8 @@ All ecosystem skills communicate through standardized artifacts in the project w
 
 ## 2. 4-Stage Orchestration Protocol
 
-### Stage 1: Conceptual Delineation, Identity Resolution, and Harvesting (`./corpus.parquet`)
+### Stage 1: Domain Co-Design, Conceptual Delineation, Identity Resolution, and Harvesting (`./corpus.parquet`)
+0. **Domain & Specialist Co-Design Intake (`./domain_context.yaml`):** Invoke [`domain-expert-codesign`](../domain-expert-codesign/SKILL.md) (`scripts/domain_context_cli.py init`) to capture whether domain specialists participate in the research team, select the active macro-archetype (governing conference proceedings, books, patents, evidence/method axes, and external sector benchmarks), and export **Checkpoint 1** when specialists validate field boundaries.
 1. **Field Delineation:** Invoke `bibliometric-search-strategist` (`scripts/query_synthesizer.py`) to construct conceptual blocks audited under the GLOBAL (ISSI) guideline and transpile to OpenAlex API query syntax (`openalex_query.txt`), WoS, Scopus, and PubMed (plus optional ClickHouse SQL via `--include-clickhouse` when a local snapshot is active).
 2. **Canonical Corpus Extraction (`./corpus.parquet` — Autonomous Default):**
    - **Global or Country-Specific OpenAlex Harvesting:** Use [`openalex-harvester`](../openalex-harvester/SKILL.md) (cursor-paginated OpenAlex REST API) as the primary portable extractor producing `./corpus.parquet`.
@@ -62,7 +63,8 @@ All Stage 2 skills read `./corpus.parquet` directly:
 5. **Executive Visualizer (`openalex-mexico-visualizer`):**
    - `openalex_mexico_viz_cli.py` for rankings, dual time series, OA donuts, and SDG grids in `./reports/`.
 
-### Stage 4: Documentary Synthesis, OpenAlex Reference Audit, and `.docx`/`.pdf` Export
+### Stage 4: Expert Curation, Documentary Synthesis, OpenAlex Reference Audit, and `.docx`/`.pdf` Export
+0. **Specialist Checkpoints & Framing (`domain-expert-codesign`):** Read `./domain_context.yaml` (and export **Checkpoints 2 & 3** via `domain_context_cli.py export-checkpoint` when `has_domain_experts: true`) so front labels, historical eras, external sector benchmarks, and the chosen editorial route (specialty journal, sectoral policy, Science of Science, or dual parallel papers) shape the final narrative.
 1. Integrate all quantitative findings, numbered tables (`Table 1`, ... without `N/D`), and embedded 300 DPI PNG figures (`![Figure N. ...](./reports/...)`) using one of the 4 master templates:
    - `template-articulo-cientifico-imryd`
    - `template-informe-tecnico-institucional`

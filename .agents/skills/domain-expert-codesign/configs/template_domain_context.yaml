@@ -1,0 +1,44 @@
+project:
+  topic_en: ""
+  topic_es: ""
+  geo_scope: ""
+  year_start: 1980
+  year_end: 2025
+  analytical_intent: "comprehensive_mapping"
+
+team_profile:
+  has_domain_experts: false
+  expert_disciplines: ""
+  expert_roles:
+    - "search_and_boundary_validation"
+    - "front_labeling_and_historical_periodization"
+    - "substantive_interpretation_and_coauthorship"
+
+domain_archetype:
+  id: "clinical_biomedical"  # clinical_biomedical | engineering_strategic_tech | natural_physical_sciences | environmental_territory_agro | social_humanities_governance
+  proceedings_policy: "separate_from_citable_core"
+  books_chapters_policy: "include_if_peer_reviewed"
+  patent_linkage_priority: "medium"
+  evidence_or_method_axis: "Clinical Evidence Pyramid (Guidelines, RCTs, Meta-analyses, Observational, Case Reports)"
+  consortium_industry_lens: "Multicenter clinical trials (pharma-sponsored recruitment vs. investigator-initiated networks)"
+  external_benchmark_default: "National disease burden (mortality, DALYs, clinical prevalence)"
+
+editorial_strategy:
+  reporting_mode: "undecided"  # undecided | domain_specialty_journal | sectoral_policy_outlet | science_of_science | dual_parallel_papers
+  target_journals_primary: []
+  target_journals_secondary: []
+
+domain_grounding:
+  external_benchmark: ""
+  local_subfields_and_niches: []
+  key_domain_venues_to_verify: []
+  historical_eras: []
+  renamed_fronts: {}
+  blind_spots_flagged_by_experts: []
+  expert_vignettes: []
+  notes: []
+
+checkpoints:
+  checkpoint_1_delineation: "pending"
+  checkpoint_2_fronts_history: "pending"
+  checkpoint_3_editorial_options: "pending"

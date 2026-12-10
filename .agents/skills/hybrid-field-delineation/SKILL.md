@@ -9,7 +9,9 @@ metadata:
 
 > **Language Rule:** Respond and explain in the user's language; generated HTML reports, Plotly/PNG figures, and PRISMA-S/GLOBAL manifests default to English.
 
-End-to-end scientometric delineation skill that turns any user-defined scientific domain (`--topic-en` / `--topic-es`, arbitrary time window and geographic scope) into a clean, multi-layered **`./corpus.parquet`** ready for `tlachia-metrics-engine`, `bibliometric-network-analyst`, `topics-research-fronts-intelligence`, and the `SOM` triad.
+End-to-end scientometric delineation skill that turns any user-defined scientific domain (`--topic-en` / `--topic-es`, explicit analytical intent `--intent`, arbitrary time window and geographic scope) into a clean, multi-layered **`./corpus.parquet`** ready for `tlachia-metrics-engine`, `bibliometric-network-analyst`, `topics-research-fronts-intelligence`, and the `SOM` triad.
+
+> **Mandatory Pre-Flight Rule — Clarify Analytical Intent ($\mathcal{I}$) & Domain Co-Design:** Scientific field boundaries are not context-free: borderline works (e.g., urban $\text{PM}_{2.5}$ exposure and hospitalizations in respiratory research) shift between peripheral/excluded and core depending on *why* the researcher is delineating the field. Before running Phase 0, if the user only named a topic without stating the study's purpose, **ask or confirm the analytical intent** (`--intent {comprehensive_mapping, disciplinary_evaluation, public_policy, tech_foresight}` plus optional `--intent-notes`) and initialize `./domain_context.yaml` via [`domain-expert-codesign`](../domain-expert-codesign/SKILL.md) (capturing whether domain specialists participate, macro-archetype rules on conference proceedings/books/patents, and **Checkpoint 1** specialist boundary validation).
 
 ## 1. Standardized Workspace Layout (`--workdir .`)
 
@@ -56,9 +58,12 @@ python scripts/00_build_strategy.py \
   --workdir . \
   --topic-en "Solar Perovskite Cells" \
   --topic-es "Celdas solares de perovskita" \
+  --intent tech_foresight \
+  --intent-notes "Prioritize photovoltaic device architectures, stability engineering, and scalable fabrication" \
   --year-from 2014 --year-to 2025 \
   --country "" \
   --biomedical false
+# Intent presets: comprehensive_mapping (default) | disciplinary_evaluation | public_policy | tech_foresight
 # For international corpora beyond EN/ES, optionally translate core FREE_OR terms:
 # --extra-langs "pt,fr,zh,ja,ru"
 ```

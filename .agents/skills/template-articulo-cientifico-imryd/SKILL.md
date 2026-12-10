@@ -58,6 +58,9 @@ The agent selects from 5 families of techniques to test its research questions (
 
 In real scientific research, **not every exploratory analysis belongs in the published manuscript**. Before drafting the article, the agent must evaluate the results obtained in Stage I and apply the following **Selection and Pruning Rules**:
 
+0. **Domain-Expert Co-Design & Editorial Framing Gate ([`domain-expert-codesign`](../domain-expert-codesign/SKILL.md)):**
+   - Check `./domain_context.yaml` (or initialize it if absent). When domain specialists participate on the team (`has_domain_experts: true`) or `reporting_mode` is `undecided`, export **Checkpoint 3 (`3_editorial_options`)** presenting the **4 manuscript framing routes** (*1. Specialty Historical/Substantive Evolution*, *2. Sectoral Policy & Science–Reality Mismatch*, *3. Methodological/Evidence Quality & Brokerage*, or *4. Science of Science / Dual Two-Paper Strategy*) alongside the **6 optional domain enrichments** (external reality benchmark, expert historical eras, distinctive local niches, consortium/industry role anatomy, subnational territorial equity, and 2–3 specialist case boxes) so the paper avoids encyclopedism and fits its target audience.
+
 1. **Narrative Thread Criterion (*Scientific Storytelling*):**
    - Define the central thesis and narrative arc of the article backed by the strongest evidence (e.g., *the emergence of a new hegemonic pole such as China in Polaritons? The bifurcation of a theoretical front toward engineering applications? A paradox between output volume and normalized citation impact revealed by the SOM?*).
    - Select strictly between **3 and 5 main analytical blocks** that connect organically to answer the research questions ($RQ_1 \dots RQ_k$).

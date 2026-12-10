@@ -17,7 +17,8 @@ Use this template for **special high-rigor studies** (comprehensive field monogr
 
 Before launching computation, audit scope and available infrastructure, and write `./evidence_vault/00_gate/skills_execution_matrix.csv` accounting for **every skill in the catalog** with status `QUEUED`, `SKIPPED_OUT_OF_SCOPE`, or `SKIPPED_MISSING_DEP` (never skip silently):
 
-1. **Conditional Infrastructure & Scope Checks:**
+1. **Conditional Infrastructure, Domain Archetype & Scope Checks:**
+   - **Domain & Specialist Co-Design (`./domain_context.yaml`):** Initialize [`domain-expert-codesign`](../domain-expert-codesign/SKILL.md) to record whether domain specialists participate (`has_domain_experts`), lock macro-archetype policies (proceedings/books/patents, internal evidence/method stratification, external sector benchmark), and schedule **Checkpoints 1–3**.
    - **ClickHouse OpenAlex Snapshots (`CLICKHOUSE_HOST`):** Enables `openalex-search-engineer` (`rag.works_flat`) and, for Mexican scope, `openalex-mexico-clickhouse` (`rag.works_academic_all`).
    - **Mexican Academic Registries:** `snii-identity-resolver`, `infotlachia-scholar-intelligence` (`analytics_cache.duckdb`), `graphrag-scientific-intelligence` (768d Nomic + Neo4j/SNII) run only when study scope includes Mexico/SNII and resources are reachable.
    - **Ibero-American Journal Scope:** `revistaslatam-editorial-intelligence` and `revistaslatam-indicators-engine` run when evaluating Ibero-American journals / Latindex 2.0 / Diamond OA.
@@ -98,4 +99,4 @@ Run sequentially across critical-mass entity scales (`country`, `institution`, `
    - Verify **1:1 OpenAlex Reference Alignment** across all cited works.
 2. **Two-Layer Publication Output:**
    - **Layer 1 (`./evidence_vault/`):** Preserved, reproducible evidence repository covering all executed skills and entity scales.
-   - **Layer 2 (`./reportes/estudio_exhaustivo_maestro.{md,docx,pdf}`):** Curated multi-scale monograph synthesizing **Macro (Global/Country) $\to$ Meso (Institutions/Journals) $\to$ Micro (Authors/Core Literature) $\to$ Intellectual & Neural Topology $\to$ Author Future Work vs. Unexplored Paths**, embedding selected 300 DPI PNGs and `N/D`-free numbered tables, plus an explicit **38-Skill Evidence Vault Appendix**. Export optionally to `.knoMap` via [`knomap-project-resumer`](../knomap-project-resumer/SKILL.md).
+   - **Layer 2 (`./reportes/estudio_exhaustivo_maestro.{md,docx,pdf}`):** Curated multi-scale monograph synthesizing **Macro (Global/Country) $\to$ Meso (Institutions/Journals) $\to$ Micro (Authors/Core Literature) $\to$ Intellectual & Neural Topology $\to$ Author Future Work vs. Unexplored Paths**, embedding selected 300 DPI PNGs and `N/D`-free numbered tables, plus an explicit **38-Skill Evidence Vault Appendix** (and when `has_domain_experts: true`, exporting `domain-expert-codesign` **Checkpoints 2 & 3** to align derivative journal manuscripts and domain enrichments). Export optionally to `.knoMap` via [`knomap-project-resumer`](../knomap-project-resumer/SKILL.md).

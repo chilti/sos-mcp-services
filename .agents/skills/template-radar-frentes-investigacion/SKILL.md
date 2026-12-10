@@ -45,6 +45,9 @@ The agent operates under the **Workspace-First** principle (`./corpus.parquet` $
 
 Before drafting the report, the agent evaluates the artifacts generated in `./reportes/` and applies the following rules:
 
+0. **Domain-Specialist Grounding & Front Naming ([`domain-expert-codesign`](../domain-expert-codesign/SKILL.md)):**
+   - Read `./domain_context.yaml` (or initialize it if absent). Respect the active macro-archetype's rules on conference proceedings (e.g., retaining IEEE/SPIE in engineering vs. separating abstracts in clinical medicine), patent citations, and national Diamond OA venues. When `has_domain_experts: true`, export **Checkpoint 2 (`2_fronts_history`)** and **Checkpoint 3 (`3_editorial_options`)** to integrate specialist front terminology, 3–4 real historical eras, blind-spot analysis, and external sector benchmarks.
+
 1. **Selecting the Winning Research Front Detection Method:**
    - If the agent tested bibliographic coupling, co-citation, and/or OpenAlex Topic grouping, it must evaluate which partition exhibits higher modularity ($Q$), non-trivial corpus coverage, and clear thematic differentiation. The technique with the strongest signal leads the report; if two modalities complement each other (as in the *Polaritons* study, where Macro/Meso/Micro Topic evolution complements bibliographic coupling fronts), articulate them in successive sections.
 2. **Selecting SOM Dimensions and Variant:**

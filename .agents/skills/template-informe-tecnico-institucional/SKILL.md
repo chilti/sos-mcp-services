@@ -40,6 +40,9 @@ The agent operates under the **Workspace-First** principle (`./corpus.parquet` $
 
 Every institution has a distinct mission, scale, and structural profile (evaluating a nuclear physics institute participating in CERN mega-consortia differs fundamentally from evaluating a neurobiology institute or a social research institute). The agent must apply these rules before drafting:
 
+0. **Disciplinary Archetype & Domain-Specialist Co-Design ([`domain-expert-codesign`](../domain-expert-codesign/SKILL.md)):**
+   - Consult `./domain_context.yaml` so document-type rules (e.g., IEEE proceedings in engineering centers, books in humanities institutes, separated meeting abstracts in clinical hospitals), external mission benchmarks, institutional historical eras, and specialist vignettes reflect the evaluated entity's authentic disciplinary culture.
+
 1. **Adaptation to the Institution's Vocation (Test and Prune):**
    - **Hyperauthorship Filter ($\le 20$ vs. $> 20$ authors):** If exploring `./corpus.parquet` shows that articles with $> 20$ authors represent a significant share or distort the institutional FWCI, the tripartite breakdown becomes a central axis of the report. Conversely, if $\ge 98\%$ of output has $\le 20$ authors, **do not force an artificial section or table on mega-consortia**: simply note the statistic in one methodological sentence and devote the space to thematic evolution and peer benchmarking.
    - **Dimension Selection in the SOM:** Explore in `./matrices/` which combination of indicators best captures both the strengths and areas of opportunity of the entity relative to its peers (e.g., volume, FWCI, % Top 10%, % international collaboration, H/G index, Diamond OA route, or specialization), verifying the Silhouette coefficient ($s^*$).

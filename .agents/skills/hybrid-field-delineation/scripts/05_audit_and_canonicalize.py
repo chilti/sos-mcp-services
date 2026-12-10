@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common_io import load_or_create_config, phase_dir, resolve_workdir, to_canonical_corpus
+from common_io import load_or_create_config, phase_dir, resolve_analytical_intent, resolve_workdir, to_canonical_corpus
 
 
 def normalize_doc_type(dt: str, title: str = "") -> str:
@@ -79,7 +79,13 @@ def infer_missing_language_and_domain(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def build_horvitz_thompson_sample(df: pd.DataFrame, out_dir: Path, seed: int = 42) -> dict[str, dict[str, int]]:
+def build_horvitz_thompson_sample(
+    df: pd.DataFrame,
+    out_dir: Path,
+    cfg: dict | None = None,
+    facets_init: dict | None = None,
+    seed: int = 42,
+) -> dict[str, dict[str, int]]:
     rng = np.random.default_rng(seed)
     strata_defs = {
         "STRATUM_GREEN_LEX": (df["zona_triaje"] == "ZONA_VERDE") & (df["via_captacion"].isin(["BOTH_LEX_AND_SEM", "LEX_ONLY"])),
@@ -111,6 +117,29 @@ def build_horvitz_thompson_sample(df: pd.DataFrame, out_dir: Path, seed: int = 4
     blind_df["expert_decision"], blind_df["expert_notes"] = "", ""
     blind_df.to_csv(out_dir / "auditoria_ciega_muestra_n360.csv", index=False)
     samp[["blind_audit_id", "work_uid", "oa_id", "doi_norm", "stratum_name", "N_h", "n_h", "ht_weight", "final_corpus_layer", "zona_triaje", "via_captacion", "margin_score", "llm_decision"]].to_csv(out_dir / "auditoria_ciega_clave_interna.csv", index=False)
+
+    intent_info = resolve_analytical_intent(cfg)
+    f_init = facets_init or {}
+    notes = intent_info["notes"] or str(f_init.get("intent_notes") or "").strip()
+    topic_en = ((cfg or {}).get("domain") or {}).get("seed_topic_en", "Target Domain")
+    topic_es = ((cfg or {}).get("domain") or {}).get("seed_topic_es", topic_en)
+    inc_rule = f_init.get("scope_inclusion_criteria") or intent_info["core_rule"]
+    exc_rule = f_init.get("scope_exclusion_traps") or intent_info["exclude_rule"]
+    guide_lines = [
+        f"# Blind Evaluator Protocol — {topic_en} / {topic_es}",
+        "",
+        f"**Declared Analytical Intent:** `{intent_info['key']}` — *{intent_info['label']}*",
+        f"- **Intent Rationale:** {intent_info['phase0_guidance']}",
+        *([f"- **Researcher Boundary Notes:** {notes}"] if notes else []),
+        "",
+        "## Decision Labels for `expert_decision` in `auditoria_ciega_muestra_n360.csv`",
+        f"- `INCLUDE_CORE` (or `1`): {inc_rule} ({intent_info['core_rule']})",
+        f"- `INCLUDE_PERIPHERY` (or `1`): {intent_info['periphery_rule']}",
+        f"- `EXCLUDE` (or `0`): {exc_rule} ({intent_info['exclude_rule']})",
+        "",
+        "> **Blinding Rule:** Do NOT open `auditoria_ciega_clave_interna.csv` until all rows are annotated.",
+    ]
+    (out_dir / "auditoria_ciega_instrucciones.md").write_text("\n".join(guide_lines) + "\n", encoding="utf-8")
     return meta
 
 
@@ -174,7 +203,9 @@ def main() -> None:
     mask_conf = df["final_corpus_layer"].isin(["STRICT_CORE", "EXTENDED_INTERDISCIPLINARY"]) & df["doc_type_norm"].isin(["meeting_abstract", "proceedings_paper"])
     df.loc[mask_conf, "final_corpus_layer"] = "CONFERENCE_PROCEEDINGS"
 
-    meta_strata = build_horvitz_thompson_sample(df, out_dir)
+    facets_init = json.loads((phase_dir(wd, "fase0_estrategia") / "facets_init.json").read_text(encoding="utf-8")) if (phase_dir(wd, "fase0_estrategia") / "facets_init.json").exists() else {}
+    intent_info = resolve_analytical_intent(cfg)
+    meta_strata = build_horvitz_thompson_sample(df, out_dir, cfg=cfg, facets_init=facets_init)
     corpus_citable = df[df["final_corpus_layer"].isin(["STRICT_CORE", "EXTENDED_INTERDISCIPLINARY"])].copy().reset_index(drop=True)
     corpus_strict = corpus_citable[corpus_citable["final_corpus_layer"] == "STRICT_CORE"].copy().reset_index(drop=True)
     corpus_ext = corpus_citable[corpus_citable["final_corpus_layer"] == "EXTENDED_INTERDISCIPLINARY"].copy().reset_index(drop=True)
@@ -201,6 +232,9 @@ def main() -> None:
     global_manifest = {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "seed_topic_en": cfg["domain"]["seed_topic_en"],
+        "analytical_intent": intent_info["key"],
+        "analytical_intent_label": intent_info["label"],
+        "intent_notes": intent_info["notes"],
         "geo_scope": cfg["scope"].get("geo_country_code") or "GLOBAL",
         "year_range": [cfg["scope"]["year_start"], cfg["scope"]["year_end"]],
         "counts": {
@@ -224,7 +258,8 @@ def main() -> None:
     md = [
         f"# Hybrid Scientific Field Delineation Manifest — {cfg['domain']['seed_topic_en']}",
         f"**UTC Timestamp:** {global_manifest['timestamp_utc']}  ",
-        f"**Geographic Scope:** `{global_manifest['geo_scope']}` | **Years:** `{global_manifest['year_range'][0]}-{global_manifest['year_range'][1]}`",
+        f"**Geographic Scope:** `{global_manifest['geo_scope']}` | **Years:** `{global_manifest['year_range'][0]}-{global_manifest['year_range'][1]}`  ",
+        f"**Analytical Intent:** `{intent_info['key']}` (*{intent_info['label']}*)" + (f" — {intent_info['notes']}" if intent_info["notes"] else ""),
         "",
         "## 1. Quantitative Flow (Phase 0 -> Phase 5)",
         f"- Unique deduplicated candidates (Phase 1): **{len(df):,}**",

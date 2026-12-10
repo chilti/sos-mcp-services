@@ -29,6 +29,68 @@ CANONICAL_COLUMNS = [
     "fwci", "is_top_10", "references", "source_harvester",
 ]
 
+ANALYTICAL_INTENT_PROFILES: dict[str, dict[str, str]] = {
+    "comprehensive_mapping": {
+        "label": "Comprehensive Field Mapping",
+        "phase0_guidance": "Capture both canonical disciplinary foundations and substantive interdisciplinary bridges connected to the domain.",
+        "core_rule": "Direct theoretical, empirical, clinical, or methodological studies centered on the target field.",
+        "periphery_rule": "Substantive interdisciplinary bridges connecting the target field with adjacent scientific, environmental, or socio-technical domains.",
+        "exclude_rule": "Incidental mentions, lexical homonyms, or works where the domain is neither studied nor substantively connected.",
+    },
+    "disciplinary_evaluation": {
+        "label": "Strict Disciplinary / Institutional Evaluation",
+        "phase0_guidance": "Prioritize canonical specialty mechanisms and core domain venues; treat external macro-determinants or downstream applications in other fields as adjacent/peripheral rather than core.",
+        "core_rule": "Strictly specialized studies whose primary object, clinical population, or mechanism belongs directly to the canonical discipline or specialty.",
+        "periphery_rule": "Direct translational or collaborative studies co-analyzing the target specialty alongside an adjacent discipline (purely external determinants without specialty-specific analysis are excluded from core).",
+        "exclude_rule": "Broader environmental, social, or general studies where domain terms appear only as secondary motivation, comorbidity lists, or background context.",
+    },
+    "public_policy": {
+        "label": "Public Policy, Collective Health & Socio-Environmental Mission",
+        "phase0_guidance": "Actively include upstream environmental and social determinants, epidemiology, regulation, health/public systems, and population-level interventions directly affecting outcomes in the target domain.",
+        "core_rule": "Studies directly investigating domain outcomes, INCLUDING population epidemiology, environmental exposures (e.g., pollutants/urban hazards with domain outcomes), system burden, prevention, and public policy interventions.",
+        "periphery_rule": "Upstream regulatory, socioeconomic, or environmental monitoring studies linked to risk governance, exposure pathways, or vulnerability in the target domain.",
+        "exclude_rule": "Studies with no epidemiological, clinical, socio-environmental, or policy link to domain outcomes, as well as lexical homonyms.",
+    },
+    "tech_foresight": {
+        "label": "Technology Foresight, R&D & Instrumentation",
+        "phase0_guidance": "Emphasize emerging methods, devices, materials, computational models, diagnostics, and transferable engineering solutions targeting the domain.",
+        "core_rule": "Novel devices, materials, algorithms, diagnostic/therapeutic platforms, or engineering methods designed for or validated on the target domain.",
+        "periphery_rule": "Enabling foundational technologies, sensors, or computational architectures demonstrating concrete transferability to the target domain.",
+        "exclude_rule": "Routine descriptive reports without technological or methodological relevance, lexical homonyms, or unrelated engineering applications.",
+    },
+}
+
+_INTENT_ALIASES: dict[str, str] = {
+    "comprehensive": "comprehensive_mapping",
+    "mapping": "comprehensive_mapping",
+    "default": "comprehensive_mapping",
+    "disciplinary": "disciplinary_evaluation",
+    "institutional": "disciplinary_evaluation",
+    "clinical": "disciplinary_evaluation",
+    "policy": "public_policy",
+    "mission": "public_policy",
+    "foresight": "tech_foresight",
+    "technology": "tech_foresight",
+    "tech": "tech_foresight",
+}
+
+
+def resolve_analytical_intent(cfg: dict[str, Any] | None) -> dict[str, str]:
+    """Resolves the researcher's analytical intent profile and custom boundary notes from config."""
+    dom = (cfg or {}).get("domain") or {}
+    raw_key = str(dom.get("analytical_intent") or "comprehensive_mapping").strip().lower()
+    norm_key = _INTENT_ALIASES.get(raw_key, raw_key)
+    notes = str(dom.get("intent_notes") or "").strip()
+    if norm_key in ANALYTICAL_INTENT_PROFILES:
+        prof = dict(ANALYTICAL_INTENT_PROFILES[norm_key])
+        prof["key"] = norm_key
+    else:
+        prof = dict(ANALYTICAL_INTENT_PROFILES["comprehensive_mapping"])
+        prof["key"] = "comprehensive_mapping"
+        notes = f"{raw_key}. {notes}".strip(". ").strip() if raw_key else notes
+    prof["notes"] = notes
+    return prof
+
 
 class EmbeddedQueryValidator:
     """Self-contained PRESS/GLOBAL syntax validator when bibliometric-search-strategist is absent."""
@@ -268,6 +330,8 @@ def load_or_create_config(
     llm_model: str | None = None,
     embedding_base_url: str | None = None,
     embedding_model: str | None = None,
+    analytical_intent: str | None = None,
+    intent_notes: str | None = None,
 ) -> tuple[dict[str, Any], Path]:
     cfg_file = Path(config_path) if config_path else (workdir / "delineation_config.yaml")
     created_new = not cfg_file.exists()
@@ -275,6 +339,10 @@ def load_or_create_config(
         cfg = yaml.safe_load(cfg_file.read_text(encoding="utf-8"))
     else:
         cfg = yaml.safe_load(TEMPLATE_CFG.read_text(encoding="utf-8"))
+
+    cfg.setdefault("domain", {})
+    cfg["domain"].setdefault("analytical_intent", "comprehensive_mapping")
+    cfg["domain"].setdefault("intent_notes", "")
 
     if topic_en:
         cfg["domain"]["seed_topic_en"] = topic_en
@@ -284,6 +352,11 @@ def load_or_create_config(
         cfg["domain"]["seed_topic_es"] = topic_es
     elif topic_en and cfg["domain"].get("seed_topic_es") == "Tu tema cientifico":
         cfg["domain"]["seed_topic_es"] = topic_en
+    if analytical_intent is not None and str(analytical_intent).strip():
+        raw_i = str(analytical_intent).strip().lower()
+        cfg["domain"]["analytical_intent"] = _INTENT_ALIASES.get(raw_i, raw_i)
+    if intent_notes is not None:
+        cfg["domain"]["intent_notes"] = str(intent_notes).strip()
     if year_from is not None:
         cfg["scope"]["year_start"] = int(year_from)
     if year_to is not None:
@@ -317,7 +390,14 @@ def load_or_create_config(
     if embedding_model:
         cfg["endpoints"]["embedding_model"] = embedding_model
 
-    if created_new or any(x is not None for x in (topic_en, topic_es, year_from, year_to, country, country_name, biomedical, llm_base_url, llm_model, embedding_base_url, embedding_model)):
+    if created_new or any(
+        x is not None
+        for x in (
+            topic_en, topic_es, year_from, year_to, country, country_name,
+            biomedical, llm_base_url, llm_model, embedding_base_url, embedding_model,
+            analytical_intent, intent_notes,
+        )
+    ):
         cfg_file.write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
     return cfg, cfg_file
 
