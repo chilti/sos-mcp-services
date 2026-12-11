@@ -468,6 +468,16 @@ def first_author_surname(val: Any) -> str:
     return parts[-1] if parts else ""
 
 
+def safe_read_csv(path: Path) -> pd.DataFrame:
+    """Reads CSV safely, returning an empty DataFrame if missing or empty/headerless."""
+    if not path.exists() or path.stat().st_size == 0:
+        return pd.DataFrame()
+    try:
+        return pd.read_csv(path)
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame()
+
+
 def _split_list(val: Any, sep_rx: str = r"[;|,]+") -> list[str]:
     if isinstance(val, (list, np.ndarray)):
         return [str(x).strip() for x in val if str(x or "").strip()]
@@ -481,7 +491,8 @@ def to_canonical_corpus(df: pd.DataFrame) -> pd.DataFrame:
     """
     Converts the internal Phase 5 dataframe into a canonical Parquet table matching
     sos-mcp-services shared/canonical_schema.py (27 CANONICAL_COLUMNS) while preserving
-    delineation audit columns (final_corpus_layer, zona_triaje, margin_score, rrf_score, domain, field, subfield, language, doc_type_norm).
+    hydrated bibliometric fields (references, author_ids, institutions, percentiles, SDGs)
+    and delineation audit columns (final_corpus_layer, zona_triaje, margin_score, rrf_score, domain, field, subfield, language, doc_type_norm).
     """
     out = pd.DataFrame(index=df.index)
     oids = df.get("oa_id", pd.Series("", index=df.index)).fillna("").astype(str).tolist()
@@ -495,23 +506,50 @@ def to_canonical_corpus(df: pd.DataFrame) -> pd.DataFrame:
     out["publication_year"] = pd.to_numeric(df.get("publication_year", 0), errors="coerce").astype("Int64")
     out["publication_date"] = out["publication_year"].apply(lambda y: f"{int(y)}-01-01" if pd.notna(y) and y > 0 else None)
     out["journal_name"] = df.get("source_venue", pd.Series("", index=df.index)).replace("", None)
-    out["issn"] = None
-    out["publisher"] = None
+    out["issn"] = df.get("issn", pd.Series(None, index=df.index)).replace("", None)
+    out["publisher"] = df.get("publisher", pd.Series(None, index=df.index)).replace("", None)
     out["cited_by_count"] = pd.to_numeric(df.get("cited_by_count", 0), errors="coerce").fillna(0).astype("int64")
     raw_oa = df.get("is_oa", pd.Series(False, index=df.index)).astype(str).str.lower()
     out["is_oa"] = raw_oa.isin(["true", "1", "yes", "open access", "gold", "diamond", "green", "hybrid", "bronze"])
     out["oa_status"] = df.get("oa_status", pd.Series("closed", index=df.index)).replace("", "closed").astype(str).str.lower()
     out["apc_paid_usd"] = pd.to_numeric(df.get("apc_paid_usd", 0.0), errors="coerce").fillna(0.0).astype(float)
+    out["apc_list_usd"] = pd.to_numeric(df.get("apc_list_usd", 0.0), errors="coerce").fillna(0.0).astype(float)
     out["author_names"] = df.get("author_names", pd.Series("", index=df.index)).apply(lambda x: _split_list(x, r"[;|]+"))
-    out["author_ids"] = [[] for _ in range(len(df))]
-    out["affiliations"] = df.get("affiliations_raw", pd.Series("", index=df.index)).apply(lambda x: _split_list(x, r"[|]+"))
-    out["countries"] = df.get("country_codes", pd.Series("", index=df.index)).apply(lambda x: _split_list(x, r"[,;\s|]+"))
+    out["author_ids"] = df.get("author_ids", pd.Series("", index=df.index)).apply(lambda x: _split_list(x, r"[;|,\s]+"))
+
+    inst_names_list = df.get("institution_names", pd.Series("", index=df.index)).apply(lambda x: _split_list(x, r"[|;]+"))
+    raw_aff_list = df.get("affiliations_raw", pd.Series("", index=df.index)).apply(lambda x: _split_list(x, r"[|]+"))
+    out["institution_names"] = inst_names_list
+    out["institution_rors"] = df.get("institution_rors", pd.Series("", index=df.index)).apply(lambda x: _split_list(x, r"[|;\s,]+"))
+    out["raw_affiliations"] = raw_aff_list
+    out["affiliations"] = [inst if inst else raw for inst, raw in zip(inst_names_list, raw_aff_list)]
+
+    countries_list = df.get("country_codes", pd.Series("", index=df.index)).apply(lambda x: _split_list(x, r"[,;\s|]+"))
+    out["countries"] = countries_list
+    out["all_country_codes"] = countries_list
+    out["country_code"] = [c[0].upper() if c else "" for c in countries_list]
+
     out["keywords"] = df.get("keywords", pd.Series("", index=df.index)).apply(lambda x: _split_list(x, r"[,;]+"))
     out["mesh_terms"] = [[] for _ in range(len(df))]
     out["topics"] = df.get("topic", pd.Series("", index=df.index)).apply(lambda x: _split_list(x, r"[;|]+"))
+    out["topic"] = df.get("topic", pd.Series("", index=df.index)).fillna("").astype(str)
     out["fwci"] = pd.to_numeric(df.get("fwci", 0.0), errors="coerce").fillna(0.0).astype(float)
-    out["is_top_10"] = 0
-    out["references"] = [[] for _ in range(len(df))]
+    out["percentile"] = pd.to_numeric(df.get("percentile", np.nan), errors="coerce").astype(float)
+    raw_top10 = df.get("is_top_10", pd.Series(0, index=df.index))
+    out["is_top_10"] = pd.to_numeric(raw_top10.replace({True: 1, False: 0, "true": 1, "True": 1, "false": 0, "False": 0}), errors="coerce").fillna(0).astype(int)
+    raw_top1 = df.get("is_top_1", pd.Series(0, index=df.index))
+    out["is_top_1"] = pd.to_numeric(raw_top1.replace({True: 1, False: 0, "true": 1, "True": 1, "false": 0, "False": 0}), errors="coerce").fillna(0).astype(int)
+
+    ref_src = df["referenced_works"] if "referenced_works" in df.columns else df.get("references", pd.Series("", index=df.index))
+    refs_list = ref_src.apply(lambda x: _split_list(x, r"[|;\s,]+"))
+    out["references"] = refs_list
+    out["referenced_works"] = refs_list
+
+    out["sdg_ids"] = df.get("sdg_ids", pd.Series("", index=df.index)).apply(lambda x: _split_list(x, r"[|;]+"))
+    raw_doaj = df.get("is_doaj_journal", pd.Series(False, index=df.index)).astype(str).str.lower()
+    out["is_doaj_journal"] = raw_doaj.isin(["true", "1", "yes"])
+    raw_core_j = df.get("is_core_journal", pd.Series(False, index=df.index)).astype(str).str.lower()
+    out["is_core_journal"] = raw_core_j.isin(["true", "1", "yes"])
     out["source_harvester"] = df.get("sources_list", pd.Series("hybrid_delineation", index=df.index)).astype(str)
 
     # Extra metadata & delineation layer columns for downstream stratified filtering

@@ -18,7 +18,7 @@ from sklearn.metrics import average_precision_score, roc_auc_score
 from sklearn.model_selection import StratifiedKFold
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common_io import filter_safe_homonyms, load_or_create_config, phase_dir, resolve_workdir, strip_accents
+from common_io import filter_safe_homonyms, load_or_create_config, phase_dir, resolve_workdir, safe_read_csv, strip_accents
 
 
 def compile_term_pattern(terms: list[str]) -> re.Pattern:
@@ -394,8 +394,8 @@ def main() -> None:
     vecs = np.load(f1_dir / "embeddings_dense.npy")
     audit_df = pd.read_csv(f0_dir / "audit_terminos_especificidad.csv")
     facets_init = json.loads((f0_dir / "facets_init.json").read_text(encoding="utf-8"))
-    topics_df = pd.read_csv(f0_dir / "propuesta_topics_descubiertos.csv") if (f0_dir / "propuesta_topics_descubiertos.csv").exists() else pd.DataFrame()
-    sources_df = pd.read_csv(f0_dir / "propuesta_revistas_bradford.csv") if (f0_dir / "propuesta_revistas_bradford.csv").exists() else pd.DataFrame()
+    topics_df = safe_read_csv(f0_dir / "propuesta_topics_descubiertos.csv")
+    sources_df = safe_read_csv(f0_dir / "propuesta_revistas_bradford.csv")
 
     lex_df = compute_lexical_signals(df, audit_df, facets_init, topics_df, sources_df, cfg=cfg, keyword_mode=args.keyword_mode)
     vec_norms = np.linalg.norm(vecs, axis=1)

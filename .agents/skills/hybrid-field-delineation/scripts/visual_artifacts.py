@@ -18,7 +18,7 @@ import pandas as pd
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common_io import load_or_create_config, resolve_workdir
+from common_io import load_or_create_config, resolve_workdir, safe_read_csv
 
 BASE_CSS = """
 :root {
@@ -180,9 +180,9 @@ def build_phase0_section(delin_dir: Path, cfg: dict, include_intro: bool = False
     if not audit_csv.exists():
         return _phase_banner(0, include_intro) + "<p>Phase 0 pending execution.</p>", "", False
 
-    adf = pd.read_csv(audit_csv)
-    tdf = pd.read_csv(f0 / "propuesta_topics_descubiertos.csv") if (f0 / "propuesta_topics_descubiertos.csv").exists() else pd.DataFrame()
-    bdf = pd.read_csv(f0 / "propuesta_revistas_bradford.csv") if (f0 / "propuesta_revistas_bradford.csv").exists() else pd.DataFrame()
+    adf = safe_read_csv(audit_csv)
+    tdf = safe_read_csv(f0 / "propuesta_topics_descubiertos.csv")
+    bdf = safe_read_csv(f0 / "propuesta_revistas_bradford.csv")
 
     n_free = int((adf["final_action"] == "FREE_OR").sum())
     n_coup = int((adf["final_action"] == "COUPLE_PROXIMITY").sum())

@@ -35,6 +35,7 @@ from common_io import (
     resolve_analytical_intent,
     resolve_llm_credentials,
     resolve_workdir,
+    safe_read_csv,
 )
 
 
@@ -326,8 +327,9 @@ def fetch_mesh_entry_terms(mesh_roots: list[str]) -> dict[str, list[str]]:
 
 
 def discover_bradford_sources(core_topic_ids: list[str], email: str, oa_key: str | None) -> pd.DataFrame:
+    cols = ["source_id", "display_name", "works_in_core_topics", "total_works_count", "core_share", "source_class"]
     if not core_topic_ids:
-        return pd.DataFrame()
+        return pd.DataFrame(columns=cols)
     top_str = "|".join(core_topic_ids[:25])
     params: dict[str, str] = {"filter": f"primary_topic.id:{top_str},publication_year:2000-2025", "group_by": "primary_location.source.id", "per-page": "100", "mailto": email}
     if oa_key:
@@ -355,7 +357,7 @@ def discover_bradford_sources(core_topic_ids: list[str], email: str, oa_key: str
             })
         except Exception:
             continue
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=cols)
 
 
 def differential_pearl_growing(core_topic_ids: list[str], email: str, oa_key: str | None, cfg: dict, sample_n: int = 800) -> dict[str, Any]:
@@ -951,8 +953,8 @@ def main() -> None:
     print(f"=== PHASE 0: STRATEGY CONSTRUCTION FOR '{cfg['domain']['seed_topic_en']}' (workdir={wd.name}, llm={llm_model}) ===")
     if args.reuse_stage4 and (out_dir / "facets_init.json").exists() and (out_dir / "propuesta_topics_descubiertos.csv").exists():
         facets_init = json.loads((out_dir / "facets_init.json").read_text(encoding="utf-8"))
-        topics_curated = pd.read_csv(out_dir / "propuesta_topics_descubiertos.csv")
-        sources_df = pd.read_csv(out_dir / "propuesta_revistas_bradford.csv") if (out_dir / "propuesta_revistas_bradford.csv").exists() else pd.DataFrame()
+        topics_curated = safe_read_csv(out_dir / "propuesta_topics_descubiertos.csv")
+        sources_df = safe_read_csv(out_dir / "propuesta_revistas_bradford.csv")
         pearl_terms = json.loads((out_dir / "pearl_growing_terms.json").read_text(encoding="utf-8")) if (out_dir / "pearl_growing_terms.json").exists() else {"en_terms": [], "es_terms": [], "sample_corpus": {}}
         mesh_data = {"descriptors": [], "entry_terms": []}
     else:

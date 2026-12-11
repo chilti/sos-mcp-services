@@ -83,22 +83,134 @@ def _join_seq_cell(val: Any, sep: str = ", ") -> str:
     return str(val).strip()
 
 
+OPENALEX_SELECT_FIELDS = (
+    "id,doi,ids,title,publication_year,type,language,primary_location,"
+    "primary_topic,keywords,authorships,abstract_inverted_index,"
+    "cited_by_count,fwci,citation_normalized_percentile,open_access,"
+    "apc_list,apc_paid,referenced_works,sustainable_development_goals"
+)
+
+
+def extract_openalex_work_fields(w: dict[str, Any], include_abstract: bool = True) -> dict[str, Any]:
+    """Shared extractor mapping an OpenAlex work JSON object to standardized Phase 1 fields."""
+    pt = w.get("primary_topic") or {}
+    src = (w.get("primary_location") or {}).get("source") or {}
+    kws = [k.get("display_name", "") for k in (w.get("keywords") or []) if k.get("display_name")]
+    authships = w.get("authorships") or []
+    auths: list[str] = []
+    auth_ids: list[str] = []
+    inst_names: list[str] = []
+    inst_rors: list[str] = []
+    aff_raw: list[str] = []
+    ctrys: list[str] = []
+    for a in authships:
+        au = a.get("author") or {}
+        if au.get("display_name"):
+            auths.append(str(au["display_name"]).strip())
+        if au.get("id"):
+            auth_ids.append(str(au["id"]).split("/")[-1].strip())
+        for inst in (a.get("institutions") or []):
+            nm = str(inst.get("display_name") or "").strip()
+            if nm and nm not in inst_names:
+                inst_names.append(nm)
+            ror = str(inst.get("ror") or "").strip()
+            if ror and ror not in inst_rors:
+                inst_rors.append(ror)
+        for s in (a.get("raw_affiliation_strings") or []):
+            if str(s).strip():
+                aff_raw.append(str(s).strip())
+        for c in (a.get("countries") or []):
+            cu = str(c).strip().upper()
+            if cu and cu not in ctrys:
+                ctrys.append(cu)
+
+    cnp = w.get("citation_normalized_percentile") or {}
+    pv = cnp.get("value")
+    perc_val = float(pv) * 100.0 if (pv is not None and float(pv) <= 1.0) else (float(pv) if pv is not None else np.nan)
+    issn_l = src.get("issn_l") or ((src.get("issn") or [None])[0] if src.get("issn") else "")
+    refs = [str(x).strip() for x in (w.get("referenced_works") or []) if str(x).strip()]
+    sdgs = [str(s.get("display_name") or "").strip() for s in (w.get("sustainable_development_goals") or []) if s.get("display_name")]
+
+    rec: dict[str, Any] = {
+        "oa_id": norm_oa_id(w.get("id")),
+        "doi_norm": norm_doi(w.get("doi")),
+        "pmid_norm": norm_pmid((w.get("ids") or {}).get("pmid")),
+        "pmcid": str((w.get("ids") or {}).get("pmcid") or ""),
+        "title": str(w.get("title") or ""),
+        "publication_year": int(w.get("publication_year") or 0),
+        "doc_type": str(w.get("type") or "").lower(),
+        "language": str(w.get("language") or "").lower(),
+        "source_venue": str(src.get("display_name") or ""),
+        "issn": str(issn_l or ""),
+        "publisher": str(src.get("host_organization_name") or ""),
+        "is_doaj_journal": bool(src.get("is_in_doaj") or False),
+        "is_core_journal": bool(src.get("is_core") or False),
+        "topic": str(pt.get("display_name") or ""),
+        "subfield": str((pt.get("subfield") or {}).get("display_name") or ""),
+        "field": str((pt.get("field") or {}).get("display_name") or ""),
+        "domain": str((pt.get("domain") or {}).get("display_name") or ""),
+        "keywords": ", ".join(kws),
+        "author_names": "; ".join(auths),
+        "author_ids": "; ".join(auth_ids),
+        "institution_names": "|".join(inst_names),
+        "institution_rors": "|".join(inst_rors),
+        "affiliations_raw": " | ".join(dict.fromkeys(aff_raw))[:1500],
+        "country_codes": ", ".join(ctrys),
+        "cited_by_count": int(w.get("cited_by_count") or 0),
+        "fwci": float(w.get("fwci") or 0.0),
+        "percentile": perc_val,
+        "is_top_10": int(bool(cnp.get("is_in_top_10_percent"))),
+        "is_top_1": int(bool(cnp.get("is_in_top_1_percent"))),
+        "is_oa": str((w.get("open_access") or {}).get("is_oa") or ""),
+        "oa_status": str((w.get("open_access") or {}).get("oa_status") or ""),
+        "apc_paid_usd": float((w.get("apc_paid") or {}).get("value_usd") or 0.0),
+        "apc_list_usd": float((w.get("apc_list") or {}).get("value_usd") or 0.0),
+        "referenced_works": "|".join(refs),
+        "sdg_ids": "|".join(sdgs),
+    }
+    if include_abstract:
+        rec["abstract_final"] = reconstruct_inv_idx(w.get("abstract_inverted_index"))
+    return rec
+
+
 def standardize_columns(df: pd.DataFrame, source_tag: str) -> pd.DataFrame:
     cols = [
         "oa_id", "doi_norm", "pmid_norm", "pmcid", "title", "title_norm",
-        "publication_year", "doc_type", "language", "source_venue", "topic",
-        "subfield", "field", "domain", "keywords", "author_names", "first_surname",
-        "affiliations_raw", "country_codes", "abstract_final", "abstract_source",
-        "cited_by_count", "fwci", "is_oa", "oa_status", "apc_paid_usd", "source_origin",
+        "publication_year", "doc_type", "language", "source_venue", "issn", "publisher",
+        "is_doaj_journal", "is_core_journal", "topic",
+        "subfield", "field", "domain", "keywords", "author_names", "author_ids", "first_surname",
+        "institution_names", "institution_rors", "affiliations_raw", "country_codes",
+        "abstract_final", "abstract_source", "cited_by_count", "fwci", "percentile",
+        "is_top_10", "is_top_1", "is_oa", "oa_status", "apc_paid_usd", "apc_list_usd",
+        "referenced_works", "sdg_ids", "source_origin",
     ]
     out = pd.DataFrame(index=df.index)
     for c in cols:
-        out[c] = df[c] if c in df.columns else ""
+        if c in df.columns:
+            out[c] = df[c]
+        elif c == "referenced_works" and "references" in df.columns:
+            out[c] = df["references"]
+        else:
+            out[c] = ""
+    for list_col, sep in [
+        ("author_ids", "; "),
+        ("institution_names", "|"),
+        ("institution_rors", "|"),
+        ("referenced_works", "|"),
+        ("sdg_ids", "|"),
+    ]:
+        out[list_col] = out[list_col].map(lambda v, s=sep: _join_seq_cell(v, s))
     out["source_origin"] = source_tag
     out["publication_year"] = pd.to_numeric(out["publication_year"], errors="coerce").fillna(0).astype(int)
     out["cited_by_count"] = pd.to_numeric(out["cited_by_count"], errors="coerce").fillna(0).astype(int)
     out["fwci"] = pd.to_numeric(out["fwci"], errors="coerce").fillna(0.0).astype(float)
+    out["percentile"] = pd.to_numeric(out["percentile"], errors="coerce").astype(float)
+    out["is_top_10"] = pd.to_numeric(out["is_top_10"].replace({True: 1, False: 0, "true": 1, "True": 1, "false": 0, "False": 0, "": 0}), errors="coerce").fillna(0).astype(int)
+    out["is_top_1"] = pd.to_numeric(out["is_top_1"].replace({True: 1, False: 0, "true": 1, "True": 1, "false": 0, "False": 0, "": 0}), errors="coerce").fillna(0).astype(int)
     out["apc_paid_usd"] = pd.to_numeric(out["apc_paid_usd"], errors="coerce").fillna(0.0).astype(float)
+    out["apc_list_usd"] = pd.to_numeric(out["apc_list_usd"], errors="coerce").fillna(0.0).astype(float)
+    out["is_doaj_journal"] = out["is_doaj_journal"].astype(str).str.lower().isin(["true", "1", "yes"])
+    out["is_core_journal"] = out["is_core_journal"].astype(str).str.lower().isin(["true", "1", "yes"])
     out["doi_norm"] = out["doi_norm"].map(norm_doi)
     out["pmid_norm"] = out["pmid_norm"].map(norm_pmid)
     out["oa_id"] = out["oa_id"].map(norm_oa_id)
@@ -285,9 +397,23 @@ def normalize_clickhouse_df(raw: pd.DataFrame, y0: int, y1: int, target_iso: str
     df["abstract_source"] = raw.get("abstract_source", pd.Series("", index=raw.index)).fillna("").astype(str)
     df["cited_by_count"] = pd.to_numeric(raw.get("cited_by_count", pd.Series(0, index=raw.index)), errors="coerce").fillna(0).astype(int)
     df["fwci"] = pd.to_numeric(raw.get("fwci", pd.Series(0.0, index=raw.index)), errors="coerce").fillna(0.0).astype(float)
+    df["percentile"] = pd.to_numeric(raw.get("percentile", pd.Series(np.nan, index=raw.index)), errors="coerce").astype(float)
+    df["is_top_10"] = raw.get("is_top_10", pd.Series(0, index=raw.index))
+    df["is_top_1"] = raw.get("is_top_1", pd.Series(0, index=raw.index))
     df["is_oa"] = raw.get("is_oa", pd.Series("", index=raw.index)).astype(str)
     df["oa_status"] = raw.get("oa_status", pd.Series("", index=raw.index)).fillna("").astype(str)
     df["apc_paid_usd"] = pd.to_numeric(raw.get("apc_paid_usd", pd.Series(0.0, index=raw.index)), errors="coerce").fillna(0.0).astype(float)
+    df["apc_list_usd"] = pd.to_numeric(raw.get("apc_list_usd", pd.Series(0.0, index=raw.index)), errors="coerce").fillna(0.0).astype(float)
+    if "is_doaj_indexed" in raw.columns:
+        df["is_doaj_journal"] = raw["is_doaj_indexed"]
+    if "institution_names" in raw.columns:
+        df["institution_names"] = raw["institution_names"].map(lambda v: _join_seq_cell(v, "|"))
+    if "institution_rors" in raw.columns:
+        df["institution_rors"] = raw["institution_rors"].map(lambda v: _join_seq_cell(v, "|"))
+    if "referenced_works" in raw.columns:
+        df["referenced_works"] = raw["referenced_works"].map(lambda v: _join_seq_cell(v, "|"))
+    if "sdgs" in raw.columns:
+        df["sdg_ids"] = raw["sdgs"].map(lambda v: _join_seq_cell(v, "|"))
 
     vec_col = _resolve_precomputed_col(raw, precomputed_col)
     if vec_col:
@@ -398,8 +524,10 @@ def harvest_clickhouse(spec_path: Path, cache_pq: Path, y0: int, y1: int, target
     else:
         qf = (
             "SELECT id, doi, pmid, publication_year, type, language, is_oa, source_id, title, "
-            "keywords, abstract, topic, subfield, field, domain, author_names, country_codes, "
-            "cited_by_count, fwci, oa_status, apc_paid_usd, is_retracted, is_paratext "
+            "keywords, abstract, topic, subfield, field, domain, author_names, institution_names, "
+            "institution_rors, country_codes, cited_by_count, fwci, percentile, is_top_10, is_top_1, "
+            "oa_status, apc_paid_usd, apc_list_usd, is_doaj_indexed, sdgs, referenced_works, "
+            "is_retracted, is_paratext "
             f"FROM rag.works_flat WHERE {ch_spec['enriched_where']}"
         )
         raw_flat = client.query_df(qf)
@@ -503,7 +631,7 @@ def harvest_openalex_api(spec_path: Path, cache_pq: Path, email: str, oa_key: st
         nonlocal calls
         cursor = "*"
         while cursor and calls < max_pages:
-            params: dict[str, str] = {"filter": flt, "per-page": "200", "cursor": cursor, "select": "id,doi,ids,title,publication_year,type,language,primary_location,primary_topic,keywords,authorships,abstract_inverted_index,cited_by_count,fwci,open_access,apc_paid", "mailto": email}
+            params: dict[str, str] = {"filter": flt, "per-page": "200", "cursor": cursor, "select": OPENALEX_SELECT_FIELDS, "mailto": email}
             if oa_key:
                 params["api_key"] = oa_key
             try:
@@ -523,23 +651,9 @@ def harvest_openalex_api(spec_path: Path, cache_pq: Path, email: str, oa_key: st
                     if not oid or oid in seen:
                         continue
                     seen.add(oid)
-                    pt = w.get("primary_topic") or {}
-                    src = (w.get("primary_location") or {}).get("source") or {}
-                    kws = [k.get("display_name", "") for k in (w.get("keywords") or []) if k.get("display_name")]
-                    auths = [((a.get("author") or {}).get("display_name") or "") for a in (w.get("authorships") or [])]
-                    rows.append({
-                        "oa_id": oid, "doi_norm": norm_doi(w.get("doi")), "pmid_norm": norm_pmid((w.get("ids") or {}).get("pmid")),
-                        "pmcid": str((w.get("ids") or {}).get("pmcid") or ""), "title": str(w.get("title") or ""),
-                        "publication_year": int(w.get("publication_year") or 0), "doc_type": str(w.get("type") or "").lower(),
-                        "language": str(w.get("language") or "").lower(), "source_venue": str(src.get("display_name") or ""),
-                        "topic": str(pt.get("display_name") or ""), "subfield": str((pt.get("subfield") or {}).get("display_name") or ""),
-                        "field": str((pt.get("field") or {}).get("display_name") or ""), "domain": str((pt.get("domain") or {}).get("display_name") or ""),
-                        "keywords": ", ".join(kws), "author_names": "; ".join([a for a in auths if a]),
-                        "abstract_final": reconstruct_inv_idx(w.get("abstract_inverted_index")), "abstract_source": "oa_cleanroom_api",
-                        "cited_by_count": int(w.get("cited_by_count") or 0), "fwci": float(w.get("fwci") or 0.0),
-                        "is_oa": str((w.get("open_access") or {}).get("is_oa") or ""), "oa_status": str((w.get("open_access") or {}).get("oa_status") or ""),
-                        "apc_paid_usd": float((w.get("apc_paid") or {}).get("value_usd") or 0.0),
-                    })
+                    rec = extract_openalex_work_fields(w, include_abstract=True)
+                    rec["abstract_source"] = "oa_cleanroom_api" if rec.get("abstract_final") else ""
+                    rows.append(rec)
                 cursor = (data.get("meta") or {}).get("next_cursor")
                 time.sleep(0.12)
             except Exception:
@@ -607,13 +721,13 @@ def enrich_abstract_cascade(df: pd.DataFrame, email: str, oa_key: str | None, ca
 
     oa_cache_pq = cache_dir / "oa_doi_metadata_cache.parquet"
     doi_meta: dict[str, dict[str, Any]] = pd.read_parquet(oa_cache_pq).set_index("doi_norm").to_dict("index") if oa_cache_pq.exists() else {}
-    need_oa = df[(df["doi_norm"] != "") & ((df["abstract_final"] == "") | (df["topic"] == "") | (df["oa_id"] == ""))]
+    need_oa = df[(df["doi_norm"] != "") & ((df["abstract_final"] == "") | (df["topic"] == "") | (df["oa_id"] == "") | (df["referenced_works"] == ""))]
     oa_dois = [d for d in dict.fromkeys(need_oa["doi_norm"].tolist()) if d not in doi_meta][:2500]
     if oa_dois:
         print(f"  [Open Cascade - OpenAlex DOI Batch] Querying {len(oa_dois)} DOIs...")
         for start in range(0, len(oa_dois), 50):
             batch = oa_dois[start : start + 50]
-            params: dict[str, str] = {"filter": "doi:" + "|".join(f"https://doi.org/{d}" for d in batch), "per-page": "50", "select": "id,doi,ids,language,primary_location,primary_topic,keywords,abstract_inverted_index,cited_by_count,open_access", "mailto": email}
+            params: dict[str, str] = {"filter": "doi:" + "|".join(f"https://doi.org/{d}" for d in batch), "per-page": "50", "select": OPENALEX_SELECT_FIELDS, "mailto": email}
             if oa_key:
                 params["api_key"] = oa_key
             try:
@@ -629,18 +743,7 @@ def enrich_abstract_cascade(df: pd.DataFrame, email: str, oa_key: str | None, ca
                     if not dn:
                         continue
                     found.add(dn)
-                    pt = w.get("primary_topic") or {}
-                    src = (w.get("primary_location") or {}).get("source") or {}
-                    doi_meta[dn] = {
-                        "oa_id": norm_oa_id(w.get("id")), "pmid_norm": norm_pmid((w.get("ids") or {}).get("pmid")),
-                        "language": str(w.get("language") or "").lower(), "source_venue": str(src.get("display_name") or ""),
-                        "topic": str(pt.get("display_name") or ""), "subfield": str((pt.get("subfield") or {}).get("display_name") or ""),
-                        "field": str((pt.get("field") or {}).get("display_name") or ""), "domain": str((pt.get("domain") or {}).get("display_name") or ""),
-                        "keywords": ", ".join(k.get("display_name", "") for k in (w.get("keywords") or []) if k.get("display_name")),
-                        "abstract_final": reconstruct_inv_idx(w.get("abstract_inverted_index")),
-                        "cited_by_count": int(w.get("cited_by_count") or 0),
-                        "oa_status": str((w.get("open_access") or {}).get("oa_status") or ""),
-                    }
+                    doi_meta[dn] = extract_openalex_work_fields(w, include_abstract=True)
                 for dn in batch:
                     doi_meta.setdefault(dn, {})
                 time.sleep(0.11)
@@ -651,9 +754,19 @@ def enrich_abstract_cascade(df: pd.DataFrame, email: str, oa_key: str | None, ca
 
     for i in need_oa.index:
         m = doi_meta.get(df.at[i, "doi_norm"]) or {}
-        for c in ["oa_id", "pmid_norm", "language", "source_venue", "topic", "subfield", "field", "domain", "keywords", "oa_status"]:
+        for c in ["oa_id", "pmid_norm", "language", "source_venue", "issn", "publisher", "topic", "subfield", "field", "domain", "keywords", "author_ids", "institution_names", "institution_rors", "referenced_works", "sdg_ids", "oa_status"]:
             if not str(df.at[i, c] or "").strip() and m.get(c):
                 df.at[i, c] = m[c]
+        if (pd.isna(df.at[i, "percentile"]) or float(df.at[i, "percentile"] or 0) == 0) and m.get("percentile") is not None and not pd.isna(m.get("percentile")):
+            df.at[i, "percentile"] = float(m["percentile"])
+        if int(df.at[i, "is_top_10"] or 0) == 0 and int(m.get("is_top_10") or 0) > 0:
+            df.at[i, "is_top_10"] = int(m["is_top_10"])
+        if int(df.at[i, "is_top_1"] or 0) == 0 and int(m.get("is_top_1") or 0) > 0:
+            df.at[i, "is_top_1"] = int(m["is_top_1"])
+        if float(df.at[i, "fwci"] or 0.0) == 0.0 and float(m.get("fwci") or 0.0) > 0.0:
+            df.at[i, "fwci"] = float(m["fwci"])
+        if float(df.at[i, "apc_list_usd"] or 0.0) == 0.0 and float(m.get("apc_list_usd") or 0.0) > 0.0:
+            df.at[i, "apc_list_usd"] = float(m["apc_list_usd"])
         if not str(df.at[i, "abstract_final"] or "").strip() and m.get("abstract_final"):
             df.at[i, "abstract_final"] = m["abstract_final"]
             df.at[i, "abstract_source"] = "oa_api_doi"
@@ -840,13 +953,21 @@ def deduplicate_4_levels(
         rs = sorted(rows, key=lambda r: (1 if str(r.get("abstract_final", "")).strip() else 0, prio.get(r.get("source_origin", ""), 0)), reverse=True)
         base = dict(rs[0])
         for r in rs[1:]:
-            for k in ["oa_id", "doi_norm", "pmid_norm", "pmcid", "language", "source_venue", "topic", "subfield", "field", "domain", "keywords", "author_names", "affiliations_raw", "country_codes", "abstract_final", "abstract_source", "oa_status"]:
+            for k in ["oa_id", "doi_norm", "pmid_norm", "pmcid", "language", "source_venue", "issn", "publisher", "topic", "subfield", "field", "domain", "keywords", "author_names", "author_ids", "institution_names", "institution_rors", "affiliations_raw", "country_codes", "abstract_final", "abstract_source", "oa_status", "referenced_works", "sdg_ids"]:
                 if not str(base.get(k, "") or "").strip() and str(r.get(k, "") or "").strip():
                     base[k] = r[k]
             if base.get("_precomputed_vec") is None and r.get("_precomputed_vec") is not None:
                 base["_precomputed_vec"] = r["_precomputed_vec"]
-            if int(r.get("cited_by_count", 0) or 0) > int(base.get("cited_by_count", 0) or 0):
-                base["cited_by_count"] = r["cited_by_count"]
+            for max_col in ["cited_by_count", "is_top_10", "is_top_1"]:
+                if int(r.get(max_col, 0) or 0) > int(base.get(max_col, 0) or 0):
+                    base[max_col] = r[max_col]
+            for float_col in ["fwci", "apc_paid_usd", "apc_list_usd"]:
+                if float(r.get(float_col, 0.0) or 0.0) > float(base.get(float_col, 0.0) or 0.0):
+                    base[float_col] = r[float_col]
+            if pd.isna(base.get("percentile")) and not pd.isna(r.get("percentile")):
+                base["percentile"] = r["percentile"]
+            for bool_col in ["is_doaj_journal", "is_core_journal"]:
+                base[bool_col] = bool(base.get(bool_col)) or bool(r.get(bool_col))
         oset = sorted(set(origs))
         base["n_sources"] = len(oset)
         base["sources_list"] = "|".join(oset)
