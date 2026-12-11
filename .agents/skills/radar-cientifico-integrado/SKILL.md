@@ -67,4 +67,5 @@ Consulta [`references/checklist_ejecucion.md`](references/checklist_ejecucion.md
 9. Ensamblar `./REPORTE_INTEGRADO_<TEMA>.html` (`build-portal-html`) con tema claro editorial GobMX.
 10. Generar `./PRESENTACION_<TEMA>.html` y `./PRESENTACION_<TEMA>.pdf` (`build-deck` usando [`assets/plantilla_presentacion_16_9.html`](assets/plantilla_presentacion_16_9.html), `960 × 540 pt` vía Chrome Headless).
 11. Correr `verify-all` y validar visualmente las láminas y pestañas clave.
+12. *(Opcional para equipos multidisciplinarios)* Invocar **`research-onboarding-kit`** (`inspect -> build -> audit` en `./00_Kit_Equipo/`) para generar el Portal *offline* con audios conversacionales, 2 fichas interactivas por rol (**Especialista en el Dominio** y **Científico de Datos**), paquete NotebookLM y Mapa del Iceberg en el idioma del usuario.
 

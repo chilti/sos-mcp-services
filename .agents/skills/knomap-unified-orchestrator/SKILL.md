@@ -71,3 +71,4 @@ All Stage 2 skills read `./corpus.parquet` directly:
    - `template-policy-brief-gobernanza`
    - `template-radar-frentes-investigacion`
 2. Verify all cited references 1:1 against OpenAlex (`./corpus.parquet` or `https://api.openalex.org/works`) and compile final **Word (`.docx`)** and **PDF (`.pdf`)** deliverables with visual page inspection.
+3. **Optional Team Onboarding Pack (`research-onboarding-kit`):** Once deliverables or Checkpoint 3 analyses are ready, offer to build `./00_Kit_Equipo/` (offline HTML Welcome Portal, multilingual neural audio, 8-slide intro deck, 2 editable Role Briefs for Domain Specialist & Data Scientist, NotebookLM pack, and Iceberg Map) so multidisciplinary collaborators can digest findings smoothly without file overload.

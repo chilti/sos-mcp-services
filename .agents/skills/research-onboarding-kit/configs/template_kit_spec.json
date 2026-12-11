@@ -1,0 +1,128 @@
+{
+  "schema_version": "1.0",
+  "project_title": "Mexican Respiratory Research (1980–2025)",
+  "project_subtitle": "5-Level Progressive Onboarding Kit for Multidisciplinary Co-Design",
+  "lang": "es",
+  "state": "post_manuscript",
+  "archetype": "clinical_biomedical",
+  "exclude_globs": [
+    "*_V1*",
+    "*_Archive*",
+    "evidence_vault"
+  ],
+  "target_manuscript": {
+    "title": "Main Manuscript / Report Title",
+    "venue": "Target Journal or Decision Body",
+    "pdf_rel": "../Manuscrito.pdf",
+    "docx_rel": "../Manuscrito.docx",
+    "supplement_rel": "../Suplemento.pdf"
+  },
+  "kpis": [
+    {"value": "19,718", "label": "Peer-reviewed corpus"},
+    {"value": "46 years", "label": "4 historical eras"},
+    {"value": "8 figures", "label": "Curated core visuals"}
+  ],
+  "core_takeaways": [
+    {"title": "1. Coverage & Measurement", "summary": "Short 2-line plain-language takeaway backed by workspace evidence."},
+    {"title": "2. Temporal Evolution", "summary": "Key historical phases and inflection points."}
+  ],
+  "dialogue_turns": [
+    {"speaker": "Domain Specialist", "text": "Plain-language opening introducing the problem and why the workspace matters."},
+    {"speaker": "Data Scientist", "text": "Concise walkthrough of dataset cleanup, core findings, and next steps."}
+  ],
+  "slides": [
+    {
+      "tag": "Level 1 · Overview",
+      "title": "Headline conclusion of the study (actionable sentence)",
+      "subtitle": "Scope, corpus size, and analytical triangulation",
+      "img_path": "./reports/Figure_1.png",
+      "bullets": [
+        {"lead": "What we built:", "text": "Concise bullet <= 25 words."},
+        {"lead": "Core discovery:", "text": "Concise bullet <= 25 words."},
+        {"lead": "How to review:", "text": "Read your 2-page Role Brief next."}
+      ],
+      "notes": "Conversational speaker notes explaining the visual and key numbers."
+    }
+  ],
+  "roles": [
+    {
+      "slug": "Brief_Domain_Specialist",
+      "role_id": "domain_specialist",
+      "button_label": "Domain Specialist",
+      "tagline": "Substantive field lens · External benchmark · Priorities",
+      "title": "2-Page Role Brief: Domain Specialist",
+      "subtitle": "Substantive interpretation and validation · Level 2",
+      "lead": "Introductory paragraph translating quantitative outputs into domain questions.",
+      "sections": [
+        {"heading": "1. Substantive Field Panorama", "bullets": ["**Finding A:** Verified statistic and meaning."]},
+        {"heading": "2. External Benchmark & Blind Spots", "bullets": ["**Finding B:** Gap or strength."]}
+      ],
+      "questions_title": "3. Four Questions for the Domain Specialist",
+      "questions": [
+        "1. **Historical milestones:** Do the proposed eras align with field milestones?",
+        "2. **Blind spots:** What explains the under-researched high-burden subfields?",
+        "3. **Institutional network:** How should clinical/operational nodes connect?",
+        "4. **Vignettes:** Which seminal papers or case boxes should be highlighted?"
+      ],
+      "links": [
+        "Main manuscript or Checkpoint 3 guide: `../Manuscrito.pdf`"
+      ]
+    },
+    {
+      "slug": "Brief_Data_Scientist",
+      "role_id": "data_scientist",
+      "button_label": "Data Scientist",
+      "tagline": "SoS · Big SOM · Networks · Triangulation",
+      "title": "2-Page Role Brief: Data Scientist",
+      "subtitle": "Modeling architecture, SOM, networks, and external validation · Level 2",
+      "lead": "Introductory paragraph summarizing data cleaning, econometric/topological models, and curation.",
+      "sections": [
+        {"heading": "1. Clean Corpus, Big SOM & Networks", "bullets": ["**Data & SOM:** Verified metrics and quality checks (QE/TE/Sil)."]},
+        {"heading": "2. Regression / Decomposition & Triangulation", "bullets": ["**Robustness:** Cross-database validation and editorial economy."]}
+      ],
+      "questions_title": "3. Four Technical Decisions for the Data Scientist",
+      "questions": [
+        "1. **Main vs. Supplement split:** Should additional SOM/network scales stay in Supplement?",
+        "2. **Explanatory clarity:** Is econometric/SOM terminology clear for domain reviewers?",
+        "3. **External triangulation scope:** Are cross-database caveats accurately stated?",
+        "4. **Spin-off methodological manuscript:** Is there material for a follow-up paper?"
+      ],
+      "links": [
+        "Evidence vault & scorecards: `../reports/`"
+      ]
+    }
+  ],
+  "charts": [
+    {
+      "id": "fig1",
+      "tab_label": "Figure 1 · Scope",
+      "title": "Figure 1 — Descriptive title",
+      "rel_path": "../reports/Figure_1.png",
+      "step1_axes": "Explain axes, colors, and panels without jargon.",
+      "step2_look": "Tell the reader the exact focal point to inspect first.",
+      "step3_meaning": "Summarize why this figure matters for the manuscript/decision."
+    }
+  ],
+  "notebooklm_docs": [
+    {
+      "filename": "01_Scope_and_Clean_Methods.md",
+      "content": "# 01. Scope and Methods\n\nClean self-contained synthesis for RAG/NotebookLM."
+    }
+  ],
+  "notebooklm_questions": [
+    {"role": "Domain Specialist", "question": "Summarize the gap between real-world benchmark and research output."},
+    {"role": "Data Scientist", "question": "Explain the SOM clusters and component planes without equations."}
+  ],
+  "traceability_rows": [
+    {"section": "3.1 & Figure 1", "claim": "Key verified finding", "source_files": "`00_clean_data/audit.json`"}
+  ],
+  "open_decisions": [
+    "Confirm author order, affiliations, and ORCID before submission.",
+    "Validate historical periodization and benchmark interpretation."
+  ],
+  "iceberg_rows": [
+    {"tier": "paper", "title": "Figure 1 · Coverage", "desc": "Retained in main text.", "path": "../reports/Figure_1.png"},
+    {"tier": "supp", "title": "S1 · Sensitivity checks", "desc": "Preserved in Supplement.", "path": "../Suplemento.pdf"},
+    {"tier": "discarded", "title": "Auxiliary exploration", "desc": "Archived to avoid redundancy.", "path": "../reports/aux.csv"}
+  ]
+}
