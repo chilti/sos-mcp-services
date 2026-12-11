@@ -491,6 +491,8 @@ def main():
     parser.add_argument("--profiles-csv-out", default=None, help="Optional CSV path for per-cluster statistics")
     parser.add_argument("--manifest-out", default=None, help="Optional JSON path for methodological run manifest")
     parser.add_argument("--dpi", type=int, default=300, help="DPI resolution for publication (default: 300)")
+    parser.add_argument("--max-labels-per-neuron", type=int, default=1, help="Max entity labels drawn per neuron in HTML dashboard (default: 1; 0 = all)")
+    parser.add_argument("--max-total-labels", type=int, default=0, help="Global cap on HTML SVG entity labels (default: 0 = unlimited / all occupied neurons)")
     parser.add_argument("--lang", choices=["en", "es"], default="en", help="Language for console output and default labels (default: en)")
 
     args = parser.parse_args()
@@ -575,7 +577,7 @@ def main():
             else:
                 focal_entities = df[entity_col].unique()[:k_top].tolist()
 
-        row_labels = [f"{r[entity_col]} ({r[time_col]})" for _, r in df.iterrows()]
+        row_labels = [f"{r[time_col]}_{str(r[entity_col]).strip()}" for _, r in df.iterrows()]
         raw_X = df[indicator_cols].apply(pd.to_numeric, errors="coerce").fillna(0.0).values
         norm_X, norm_audit = normalize_matrix_with_audit(raw_X, indicator_cols, method=args.norm, raw_df_for_missing=df)
         input_ref = args.input
@@ -656,7 +658,8 @@ def main():
             pts = sub["_bmu_idx"].tolist()
             t_labels = [str(tv) for tv in sub[time_col].tolist()]
             clusters_seq = sub["_cluster_id"].tolist()
-            short_id = ent[:18].replace(" ", "_")
+            short_id = ent.strip()[:18].replace(" ", "_")
+            viz_t_labels = [f"{tv}_{short_id}" for tv in t_labels]
             color = TRAJECTORY_PALETTE[idx_e % len(TRAJECTORY_PALETTE)]
 
             viz_trajectories.append({
@@ -664,7 +667,7 @@ def main():
                 "country": short_id,
                 "name": ent,
                 "points": pts,
-                "labels": t_labels,
+                "labels": viz_t_labels,
                 "color": color,
                 "width": 2.2,
             })
@@ -776,6 +779,8 @@ def main():
         som_state=som_state,
         output_path=html_out_abs,
         title=args.title,
+        max_labels_per_neuron=args.max_labels_per_neuron,
+        max_total_labels=(args.max_total_labels if args.max_total_labels > 0 else None),
         selected_trajectories=viz_trajectories,
     )
 

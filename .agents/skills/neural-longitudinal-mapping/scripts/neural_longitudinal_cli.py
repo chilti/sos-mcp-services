@@ -50,6 +50,7 @@ from services.knomap.tools.som_evidence import (
     render_cluster_eval_figure,
     build_cluster_profiles,
 )
+from services.knomap.tools.viz_tools import render_knomap_som_dashboard
 
 
 I18N = {
@@ -696,6 +697,19 @@ def cmd_train(args):
         "run_manifest_json": manifest_abs,
     }
 
+    if not getattr(args, "no_html", False):
+        target_html_dir = getattr(args, "html_dir", None) or getattr(args, "plot_dir", None) or os.path.dirname(out_abs)
+        max_lpn = getattr(args, "max_labels_per_neuron", 1)
+        max_tot = getattr(args, "max_total_labels", 0)
+        html_paths = render_longitudinal_html_dashboards(
+            results=results,
+            html_dir=target_html_dir,
+            title_prefix=getattr(args, "title", None),
+            max_labels_per_neuron=max_lpn,
+            max_total_labels=(max_tot if max_tot and max_tot > 0 else None),
+        )
+        results["artifacts"]["html_dashboards"] = html_paths
+
     with open(out_abs, "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2, ensure_ascii=False)
 
@@ -724,16 +738,15 @@ def cmd_train(args):
 def render_longitudinal_publication_figures(results: Dict[str, Any], plot_dir: str, dpi: int = 300):
     """
     Renders clean publication-ready 300 DPI figures in English (som_longitudinal_en.png)
-    and Spanish (som_longitudinal_es.png) showing the period cluster maps on top and
-    the final period's Component Planes grid on the bottom, with strict equal aspect ratio
-    and no dark bbox behind mapped entity labels.
+    and Spanish (som_longitudinal_es.png) with one stacked block per period: each block pairs
+    the period's Cluster Map (with black cluster borders, medoid badges, and scaled labels)
+    directly with its own Component Planes grid using a shared intertemporal color scale per indicator.
     """
     import numpy as np
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from matplotlib.patches import RegularPolygon
-    from matplotlib.collections import PatchCollection
+    from matplotlib.collections import PolyCollection, LineCollection
     from matplotlib.colors import LinearSegmentedColormap
     import matplotlib.patheffects as pe
     import colorsys
@@ -747,116 +760,312 @@ def render_longitudinal_publication_figures(results: Dict[str, Any], plot_dir: s
     hp = results.get("hyperparameters", {})
     rows = int(hp.get("rows", 10))
     cols = int(hp.get("cols", 20))
-    r_hex = 1.0
 
-    def get_cluster_hex_color(cid: int) -> str:
-        hue = ((cid * 137.5) % 360) / 360.0
-        r, g, b = colorsys.hls_to_rgb(hue, 0.65, 0.65)
-        return f"#{int(r*255):02x}{int(g*255):02x}{int(b*255):02x}"
+    R = 1.0
+    apotema = math.sqrt(3) / 2.0
+    avanceX = 1.5 * R
+    avanceY = 2.0 * apotema * R
+
+    coords: List[Tuple[float, float]] = []
+    for i in range(rows):
+        for j in range(cols):
+            x = j * avanceX
+            y = i * avanceY + (apotema if j % 2 != 0 else 0.0)
+            coords.append((x, y))
+
+    def get_hex_points(xc: float, yc: float) -> List[Tuple[float, float]]:
+        return [
+            (xc + R, yc),
+            (xc + 0.5 * R, yc + apotema * R),
+            (xc - 0.5 * R, yc + apotema * R),
+            (xc - R, yc),
+            (xc - 0.5 * R, yc - apotema * R),
+            (xc + 0.5 * R, yc - apotema * R),
+        ]
+
+    hex_verts = np.asarray([get_hex_points(xc, yc) for xc, yc in coords], dtype=float)
+    min_x = min(c[0] for c in coords) - 1.5
+    max_x = max(c[0] for c in coords) + 1.5
+    min_y = min(c[1] for c in coords) - 1.5
+    max_y = max(c[1] for c in coords) + 1.5
+    aspect = (max_y - min_y) / (max_x - min_x) if (max_x - min_x) > 0 else 0.55
+
+    neighbors_map = {
+        "n1": lambda r, c: (r if c % 2 == 0 else r + 1, c + 1, (0, 1)),
+        "n2": lambda r, c: (r + 1, c, (1, 2)),
+        "n3": lambda r, c: (r if c % 2 == 0 else r + 1, c - 1, (2, 3)),
+        "n4": lambda r, c: (r - 1 if c % 2 == 0 else r, c - 1, (3, 4)),
+        "n5": lambda r, c: (r - 1, c, (4, 5)),
+        "n6": lambda r, c: (r - 1 if c % 2 == 0 else r, c + 1, (5, 0)),
+    }
+
+    def compute_borders_and_centroids(clustering: List[int]) -> Tuple[List[Tuple[Tuple[float, float], Tuple[float, float]]], Dict[int, Tuple[float, float]]]:
+        borders = []
+        c_map: Dict[int, List[int]] = {}
+        for i in range(rows):
+            for j in range(cols):
+                idx = j + i * cols
+                cid = int(clustering[idx]) if idx < len(clustering) and clustering[idx] is not None else 0
+                if cid != -1:
+                    c_map.setdefault(cid, []).append(idx)
+                pts = hex_verts[idx]
+                for fn in neighbors_map.values():
+                    nr, nc, edge = fn(i, j)
+                    oob = nr < 0 or nr >= rows or nc < 0 or nc >= cols
+                    n_idx = nc + nr * cols if not oob else -1
+                    n_cid = int(clustering[n_idx]) if (not oob and n_idx < len(clustering) and clustering[n_idx] is not None) else 0
+                    if oob or n_cid != cid:
+                        borders.append((tuple(pts[edge[0]]), tuple(pts[edge[1]])))
+        centroids = {}
+        for cid, indices in c_map.items():
+            avg_x = sum(coords[idx][0] for idx in indices) / len(indices)
+            avg_y = sum(coords[idx][1] for idx in indices) / len(indices)
+            best_idx = min(indices, key=lambda idx: (coords[idx][0] - avg_x) ** 2 + (coords[idx][1] - avg_y) ** 2)
+            centroids[cid] = coords[best_idx]
+        return borders, centroids
+
+    def get_cluster_rgb(cid: int) -> Tuple[float, float, float]:
+        if cid is None or cid == -1:
+            return (0.18, 0.22, 0.28)
+        hue = (int(cid) * 137.5) % 360
+        r, g, b = colorsys.hls_to_rgb(hue / 360.0, 0.60, 0.75)
+        return (r, g, b)
+
+    # Determine shared intertemporal [vmin, vmax] per indicator across all periods
+    first_weights = maps[sorted_periods[0]].get("weights", [])
+    n_vars = len(first_weights[0]) if first_weights and isinstance(first_weights[0], list) else 0
+    global_vbounds: List[Tuple[float, float]] = []
+    for v_idx in range(n_vars):
+        vals = []
+        for p_key in sorted_periods:
+            w_p = maps[p_key].get("weights", [])
+            for row_w in w_p:
+                if v_idx < len(row_w):
+                    vals.append(float(row_w[v_idx]))
+        vmin = min(vals) if vals else 0.0
+        vmax = max(vals) if vals else 1.0
+        if vmax <= vmin:
+            vmax = vmin + 1.0
+        global_vbounds.append((vmin, vmax))
 
     comp_cmap = LinearSegmentedColormap.from_list("labsom_comp", ["#38a169", "#ecc94b", "#e53e3e"], N=256)
+    ind_labels_map = {
+        "en": {
+            "num_documents": "Documents (N)",
+            "cites_per_doc": "Citations / Doc",
+            "h_index": "H-Index",
+            "fwci_avg": "Mean FWCI",
+            "avg_percentile": "Avg Percentile",
+            "pct_top_10": "% Top 10%",
+            "pct_top_1": "% Top 1%",
+            "pct_oa": "% Open Access",
+            "pct_oa_diamond": "% Diamond OA",
+            "pct_oa_green": "% Green OA",
+            "pct_oa_gold": "% Gold OA",
+            "pct_international": "% Int. Collab.",
+            "avg_authors_per_doc": "Authors / Doc",
+        },
+        "es": {
+            "num_documents": "Documentos (N)",
+            "cites_per_doc": "Citas / Documento",
+            "h_index": "Índice H",
+            "fwci_avg": "FWCI Promedio",
+            "avg_percentile": "Percentil Promedio",
+            "pct_top_10": "% Top 10%",
+            "pct_top_1": "% Top 1%",
+            "pct_oa": "% Acceso Abierto",
+            "pct_oa_diamond": "% AA Diamante",
+            "pct_oa_green": "% AA Verde",
+            "pct_oa_gold": "% AA Dorado",
+            "pct_international": "% Colab. Internac.",
+            "avg_authors_per_doc": "Autores / Doc",
+        },
+    }
+
+    n_periods = len(sorted_periods)
+    n_comp_cols = 5 if n_vars >= 5 else max(1, n_vars)
+    n_comp_rows = math.ceil(n_vars / n_comp_cols) if n_vars > 0 else 0
+
+    fig_w = 16.0
+    h_cluster = max(2.8, fig_w * aspect * 0.85)
+    h_per_comp_row = max(1.1, (fig_w / n_comp_cols) * aspect * 1.18) if n_comp_rows > 0 else 0.0
+    block_h = h_cluster + (n_comp_rows * h_per_comp_row) + (0.9 if n_comp_rows > 0 else 0.4)
+
+    # Auto-scale label size cleanly for both Small SOM and wide Big SOM grids
+    lbl_fs = max(2.8, min(7.2, 330.0 / max(cols, 1)))
+    lbl_stroke = max(0.9, lbl_fs * 0.34)
+    lbl_max_chars = 14 if cols > 80 else 18
+    badge_fs = max(7.5, min(11.0, 520.0 / max(cols, 1)))
 
     for lang in ["en", "es"]:
         t = I18N[lang]
-        n_periods = len(sorted_periods)
-        last_map = maps[sorted_periods[-1]]
-        weights = last_map.get("weights", [])
-        n_vars = len(weights[0]) if weights and isinstance(weights[0], list) else 0
-        var_names = indicators if indicators and len(indicators) == n_vars else [t["var_prefix"].format(i=i+1) for i in range(n_vars)]
+        name_dict = ind_labels_map[lang]
+        var_names = [
+            name_dict.get(ind, str(ind).replace("_", " ").title())
+            for ind in (indicators if indicators and len(indicators) == n_vars else [t["var_prefix"].format(i=i + 1) for i in range(n_vars)])
+        ]
 
-        n_comp_cols = 4 if n_vars >= 4 else max(1, n_vars)
-        n_comp_rows = math.ceil(n_vars / n_comp_cols) if n_vars > 0 else 0
-
-        fig_w = max(14.0, 5.5 * min(n_periods, 3))
-        h_top = 6.5 * math.ceil(n_periods / min(n_periods, 3))
-        h_per_comp = (fig_w / n_comp_cols) * (rows / max(cols, 1)) * 1.18 if n_comp_rows > 0 else 0
-        fig_h = h_top + n_comp_rows * h_per_comp + 1.0
-
+        fig_h = block_h * n_periods + (0.65 * max(0, n_periods - 1)) + 0.5
         fig = plt.figure(figsize=(fig_w, fig_h), dpi=dpi, facecolor="white")
-        if n_comp_rows > 0:
-            gs = fig.add_gridspec(2, 1, height_ratios=[h_top, n_comp_rows * h_per_comp], hspace=0.14)
-            gs_top = gs[0].subgridspec(math.ceil(n_periods / min(n_periods, 3)), min(n_periods, 3), wspace=0.08, hspace=0.15)
-        else:
-            gs = fig.add_gridspec(1, 1)
-            gs_top = gs[0].subgridspec(math.ceil(n_periods / min(n_periods, 3)), min(n_periods, 3), wspace=0.08, hspace=0.15)
+        outer_gs = fig.add_gridspec(n_periods, 1, height_ratios=[block_h] * n_periods, hspace=0.16)
 
-        p_cols = min(n_periods, 3)
         for p_idx, p_key in enumerate(sorted_periods):
-            ax = fig.add_subplot(gs_top[p_idx // p_cols, p_idx % p_cols])
-            ax.set_facecolor("white")
             m = maps[p_key]
-            clustering = m.get("clustering", [])
+            clustering = m.get("clustering", [0] * (rows * cols))
             mapped_labels = m.get("mappedLabels") or m.get("mapped_labels") or []
+            w_arr = np.asarray(m.get("weights", []), dtype=float)
+            borders, centroids = compute_borders_and_centroids(clustering)
 
-            patches = []
-            colors = []
-            xs, ys = [], []
-            for idx in range(rows * cols):
-                r_idx = idx // cols
-                c_idx = idx % cols
-                cx = math.sqrt(3) * r_hex * (c_idx + 0.5 * (r_idx & 1))
-                cy = -1.5 * r_hex * r_idx
-                xs.append(cx)
-                ys.append(cy)
-                poly = RegularPolygon((cx, cy), numVertices=6, radius=r_hex, orientation=0)
-                patches.append(poly)
-                cid = int(clustering[idx]) if idx < len(clustering) else 0
-                colors.append(get_cluster_hex_color(cid))
+            if n_comp_rows > 0:
+                inner_gs = outer_gs[p_idx].subgridspec(
+                    1 + n_comp_rows,
+                    n_comp_cols,
+                    height_ratios=[h_cluster] + ([h_per_comp_row] * n_comp_rows),
+                    hspace=0.34,
+                    wspace=0.10,
+                )
+                ax_main = fig.add_subplot(inner_gs[0, :])
+            else:
+                inner_gs = outer_gs[p_idx].subgridspec(1, 1)
+                ax_main = fig.add_subplot(inner_gs[0, 0])
 
-            pc = PatchCollection(patches, facecolors=colors, edgecolors="#334155", linewidths=0.45, alpha=0.92)
-            ax.add_collection(pc)
+            ax_main.set_facecolor("white")
+            c_rgbs = [get_cluster_rgb(clustering[idx] if idx < len(clustering) else 0) for idx in range(len(coords))]
+            p_coll = PolyCollection(hex_verts, facecolors=c_rgbs, edgecolors="#475569", linewidths=0.28, alpha=0.92)
+            ax_main.add_collection(p_coll)
 
-            for idx, labs in enumerate(mapped_labels):
-                if not labs or idx >= len(xs):
-                    continue
-                disp = labs[0][:18] + (".." if len(labs[0]) > 18 else "")
-                if len(labs) > 1:
-                    disp += f" (+{len(labs)-1})"
-                ax.text(
-                    xs[idx], ys[idx], disp,
-                    ha="center", va="center", fontsize=7.0, fontweight="bold",
-                    color="#ffffff", zorder=6,
-                    path_effects=[pe.withStroke(linewidth=2.2, foreground="#0f172a")]
+            if borders:
+                ax_main.add_collection(LineCollection(borders, colors="#000000", linewidths=1.55, zorder=4))
+
+            for cid, (cx, cy) in centroids.items():
+                ax_main.text(
+                    cx, cy, f"C{cid}",
+                    color="white", fontsize=badge_fs, fontweight="black",
+                    ha="center", va="center", zorder=5,
+                    path_effects=[pe.withStroke(linewidth=max(2.2, badge_fs * 0.30), foreground="black")],
                 )
 
-            p_label = t["period_title"].format(p_key=p_key)
-            ax.set_title(p_label, fontsize=11, fontweight="bold", color="#0f172a", pad=6)
-            pad = r_hex * 1.35
-            ax.set_xlim(min(xs) - pad, max(xs) + pad)
-            ax.set_ylim(min(ys) - pad, max(ys) + pad)
-            ax.set_aspect("equal")
-            ax.axis("off")
+            for idx, labs in enumerate(mapped_labels):
+                if not labs or idx >= len(coords):
+                    continue
+                xc, yc = coords[idx]
+                raw_lbl = str(labs[0])
+                disp = raw_lbl[:lbl_max_chars] + (".." if len(raw_lbl) > lbl_max_chars else "")
+                if len(labs) > 1:
+                    disp += f" (+{len(labs) - 1})"
+                ax_main.text(
+                    xc, yc, disp,
+                    ha="center", va="center", fontsize=lbl_fs, fontweight="bold",
+                    color="#ffffff", zorder=6,
+                    path_effects=[pe.withStroke(linewidth=lbl_stroke, foreground="#0f172a")],
+                )
 
-        if n_comp_rows > 0:
-            gs_comp = gs[1].subgridspec(n_comp_rows, n_comp_cols, wspace=0.08, hspace=0.22)
-            w_arr = np.array(weights, dtype=float)
-            for v_idx in range(n_vars):
-                r_sub = v_idx // n_comp_cols
-                c_sub = v_idx % n_comp_cols
-                ax_c = fig.add_subplot(gs_comp[r_sub, c_sub])
-                ax_c.set_facecolor("white")
-                col_vals = w_arr[:, v_idx]
-                vmin, vmax = float(np.min(col_vals)), float(np.max(col_vals))
-                denom = (vmax - vmin) if vmax > vmin else 1.0
-                norm_vals = (col_vals - vmin) / denom
+            k_c = m.get("n_clusters") or len(set(c for c in clustering if c != -1))
+            sil_v = m.get("silhouette_score")
+            p_base = t["period_title"].format(p_key=p_key)
+            if isinstance(sil_v, (int, float)):
+                p_title = f"{p_base} — {'Clusters' if lang == 'en' else 'Clusters'} (K={k_c}, Sil={sil_v:.3f})"
+            else:
+                p_title = f"{p_base} — K={k_c}"
+            ax_main.set_title(p_title, fontsize=12.5, fontweight="bold", color="#0f172a", pad=8)
+            ax_main.set_xlim(min_x, max_x)
+            ax_main.set_ylim(max_y, min_y)
+            ax_main.set_aspect("equal")
+            ax_main.axis("off")
 
-                c_patches = [
-                    RegularPolygon((xs[i], ys[i]), numVertices=6, radius=r_hex, orientation=0)
-                    for i in range(len(xs))
-                ]
-                c_colors = [comp_cmap(float(norm_vals[i])) for i in range(len(xs))]
-                pc_c = PatchCollection(c_patches, facecolors=c_colors, edgecolors="#cbd5e1", linewidths=0.2)
-                ax_c.add_collection(pc_c)
-                ax_c.set_xlim(min(xs) - r_hex * 1.2, max(xs) + r_hex * 1.2)
-                ax_c.set_ylim(min(ys) - r_hex * 1.2, max(ys) + r_hex * 1.2)
-                ax_c.set_aspect("equal")
-                ax_c.axis("off")
-                ax_c.set_title(str(var_names[v_idx])[:28], fontsize=8.5, fontweight="bold", color="#1e293b", pad=3)
+            # Period's own Component Planes directly underneath its Cluster Map
+            if n_comp_rows > 0 and w_arr.size > 0:
+                for v_idx in range(n_vars):
+                    r_sub = 1 + (v_idx // n_comp_cols)
+                    c_sub = v_idx % n_comp_cols
+                    ax_c = fig.add_subplot(inner_gs[r_sub, c_sub])
+                    ax_c.set_facecolor("white")
+
+                    w_col = w_arr[:, v_idx] if v_idx < w_arr.shape[1] else np.zeros(len(coords))
+                    vmin, vmax = global_vbounds[v_idx]
+                    norm_c = plt.Normalize(vmin=vmin, vmax=vmax)
+                    pc_c = PolyCollection(hex_verts, cmap=comp_cmap, norm=norm_c, edgecolors="#334155", linewidths=0.12, alpha=0.95)
+                    pc_c.set_array(w_col[:len(coords)])
+                    ax_c.add_collection(pc_c)
+
+                    if borders:
+                        ax_c.add_collection(LineCollection(borders, colors="#000000", linewidths=0.45, alpha=0.45, zorder=4))
+
+                    ax_c.set_xlim(min_x, max_x)
+                    ax_c.set_ylim(max_y, min_y)
+                    ax_c.set_aspect("equal")
+                    ax_c.axis("off")
+                    ax_c.set_title(var_names[v_idx][:28], fontsize=7.8, fontweight="bold", color="#1e293b", pad=3)
+
+                for empty_idx in range(n_vars, n_comp_rows * n_comp_cols):
+                    r_sub = 1 + (empty_idx // n_comp_cols)
+                    c_sub = empty_idx % n_comp_cols
+                    ax_empty = fig.add_subplot(inner_gs[r_sub, c_sub])
+                    ax_empty.axis("off")
+
+        scale_note = (
+            "Component planes share a common intertemporal min–max color scale per indicator (Green = Low → Yellow = Mid → Red = High)."
+            if lang == "en" else
+            "Los planos de componentes comparten una escala intertemporal común por indicador (Verde = Bajo → Amarillo = Medio → Rojo = Alto)."
+        )
+        fig.text(0.5, 0.005, scale_note, ha="center", va="bottom", fontsize=8.5, style="italic", color="#475569")
 
         out_file = os.path.join(plot_dir, f"som_longitudinal_{lang}.png")
-        fig.savefig(out_file, dpi=dpi, bbox_inches="tight", facecolor="white", pad_inches=0.1)
+        fig.savefig(out_file, dpi=dpi, bbox_inches="tight", facecolor="white", pad_inches=0.18)
         plt.close(fig)
         print(f"Saved longitudinal publication figure ({lang.upper()}): {out_file}")
+
+
+def render_longitudinal_html_dashboards(
+    results: Dict[str, Any],
+    html_dir: str,
+    title_prefix: Optional[str] = None,
+    max_labels_per_neuron: Optional[int] = 1,
+    max_total_labels: Optional[int] = None,
+) -> Dict[str, str]:
+    """Render per-period interactive KnoMap hexagonal HTML dashboards from longitudinal_results."""
+    os.makedirs(html_dir, exist_ok=True)
+    maps = results.get("maps", {})
+    sorted_periods = sorted(list(maps.keys()))
+    if not sorted_periods:
+        return {}
+
+    hp = results.get("hyperparameters", {})
+    rows = int(hp.get("rows", 10))
+    cols = int(hp.get("cols", 12))
+    indicators = list(results.get("indicators", []))
+    meth_audit = results.get("methodology_audit", {})
+    base_title = title_prefix or "KnoMap Longitudinal SOM Dashboard"
+
+    generated: Dict[str, str] = {}
+    for p_key in sorted_periods:
+        m = maps[p_key]
+        slice_state: Dict[str, Any] = {
+            "rows": int(m.get("rows", rows)),
+            "cols": int(m.get("cols", cols)),
+            "weights": m.get("weights", []),
+            "umatrix": m.get("umatrix") or m.get("uMatrix") or m.get("u_matrix") or [],
+            "clustering": m.get("clustering", []),
+            "frequencies": m.get("frequencies", []),
+            "mapped_labels": m.get("mapped_labels") if m.get("mapped_labels") is not None else (m.get("mappedLabels") or []),
+            "cluster_names": m.get("cluster_names") or m.get("clusterNames"),
+            "indicators": m.get("indicators") or indicators,
+            "quality_metrics": m.get("quality_metrics", {}),
+            "clustering_evaluation": m.get("clustering_evaluation", []),
+            "methodology_audit": meth_audit,
+        }
+        safe_period = re.sub(r"[^A-Za-z0-9._-]+", "_", str(p_key)).strip("_") or "period"
+        out_html = os.path.abspath(os.path.join(html_dir, f"dashboard_som_{safe_period}.html"))
+        render_knomap_som_dashboard(
+            som_state=slice_state,
+            output_path=out_html,
+            title=f"{base_title} ({p_key})",
+            max_labels_per_neuron=max_labels_per_neuron,
+            max_total_labels=max_total_labels,
+        )
+        generated[str(p_key)] = out_html
+        print(f"Saved longitudinal HTML dashboard [{p_key}]: {out_html}")
+    return generated
 
 
 def cmd_analyze(args):
@@ -1293,6 +1502,11 @@ def main():
     p_train.add_argument("--api-url", help="Optional KnoMap HTTP backend URL (e.g. http://localhost:5015)")
     p_train.add_argument("--output", required=True, help="Path to write longitudinal_results.json")
     p_train.add_argument("--plot-dir", default=None, help="Directory to export 300 DPI bilingual figures (som_longitudinal_es.png / _en.png)")
+    p_train.add_argument("--html-dir", default=None, help="Directory for per-period HTML dashboards (default: --plot-dir or --output directory)")
+    p_train.add_argument("--no-html", action="store_true", help="Skip automatic per-period HTML dashboard generation")
+    p_train.add_argument("--title", default=None, help="Optional title prefix for per-period HTML dashboards")
+    p_train.add_argument("--max-labels-per-neuron", type=int, default=1, help="Max entity labels drawn per neuron in HTML dashboards (default: 1; 0 = all)")
+    p_train.add_argument("--max-total-labels", type=int, default=0, help="Global cap on HTML SVG entity labels (default: 0 = unlimited / all occupied neurons)")
     p_train.add_argument("--dpi", type=int, default=300, help="Resolution in DPI for static PNG figures (default: 300)")
     p_train.add_argument("--lang", choices=["en", "es"], default=argparse.SUPPRESS, help="Output language (en or es)")
     p_train.set_defaults(func=cmd_train)
@@ -1302,10 +1516,26 @@ def main():
         with open(args.input, "r", encoding="utf-8") as f:
             results = json.load(f)
         render_longitudinal_publication_figures(results, args.plot_dir, dpi=args.dpi)
+        if not getattr(args, "no_html", False):
+            target_html_dir = getattr(args, "html_dir", None) or args.plot_dir
+            max_lpn = getattr(args, "max_labels_per_neuron", 1)
+            max_tot = getattr(args, "max_total_labels", 0)
+            render_longitudinal_html_dashboards(
+                results=results,
+                html_dir=target_html_dir,
+                title_prefix=getattr(args, "title", None),
+                max_labels_per_neuron=max_lpn,
+                max_total_labels=(max_tot if max_tot and max_tot > 0 else None),
+            )
 
-    p_plot = subparsers.add_parser("plot", help="Render 300 DPI bilingual publication figures from longitudinal_results.json")
+    p_plot = subparsers.add_parser("plot", help="Render 300 DPI bilingual publication figures and per-period HTML dashboards")
     p_plot.add_argument("--input", required=True, help="Path to longitudinal_results.json")
     p_plot.add_argument("--plot-dir", required=True, help="Directory to save som_longitudinal_es.png and som_longitudinal_en.png")
+    p_plot.add_argument("--html-dir", default=None, help="Directory for per-period HTML dashboards (default: --plot-dir)")
+    p_plot.add_argument("--no-html", action="store_true", help="Skip per-period HTML dashboard generation")
+    p_plot.add_argument("--title", default=None, help="Optional title prefix for per-period HTML dashboards")
+    p_plot.add_argument("--max-labels-per-neuron", type=int, default=1, help="Max entity labels drawn per neuron in HTML dashboards (default: 1; 0 = all)")
+    p_plot.add_argument("--max-total-labels", type=int, default=0, help="Global cap on HTML SVG entity labels (default: 0 = unlimited / all occupied neurons)")
     p_plot.add_argument("--dpi", type=int, default=300, help="Resolution in DPI (default: 300)")
     p_plot.add_argument("--lang", choices=["en", "es"], default=argparse.SUPPRESS, help="Output language (en or es)")
     p_plot.set_defaults(func=cmd_plot)

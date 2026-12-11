@@ -1,5 +1,6 @@
 import sys
 import os
+import html
 import math
 import json
 import colorsys
@@ -97,15 +98,17 @@ def generate_hexagonal_som_svg(
     cluster_labels: Optional[Dict[int, str]] = None,
     mapped_labels: Optional[List[List[str]]] = None,
     trajectories: Optional[List[Dict[str, Any]]] = None,
-    max_labels_per_neuron: int = 2,
-    max_total_labels: int = 40,
+    max_labels_per_neuron: Optional[int] = 1,
+    max_total_labels: Optional[int] = None,
     show_cluster_labels: bool = True,
     show_boundaries: bool = True,
     cell_stroke_color: str = "#334155",
     cell_stroke_width: float = 0.025,
     boundary_stroke_color: str = "#000000",
     boundary_stroke_width: float = 0.065,
-    svg_id: str = "knomap-som-svg"
+    svg_id: str = "knomap-som-svg",
+    cell_values: Optional[List[float]] = None,
+    component_name: Optional[str] = None,
 ) -> str:
     """
     Genera el código SVG vectorial completo de la Malla Hexagonal idéntico a MallaHexagonal.tsx de KnoMap.
@@ -180,20 +183,26 @@ def generate_hexagonal_som_svg(
             best_idx = min(indices, key=lambda idx: (coords[idx][0] - avg_x)**2 + (coords[idx][1] - avg_y)**2)
             cluster_centroids[cid] = coords[best_idx]
 
-    # Control de densidad de etiquetas (Regla de Legibilidad)
+    # Control de densidad de etiquetas (por defecto 1 por neurona ocupada, sin tope global)
     labels_to_render: List[Tuple[int, float, float, List[str]]] = []
     if mapped_labels:
         total_found = sum(len(docs) for docs in mapped_labels if docs)
         neuron_indices = list(range(len(coords)))
-        if total_found > max_total_labels:
+        has_global_cap = (max_total_labels is not None and max_total_labels > 0)
+        if has_global_cap and total_found > max_total_labels:
             neuron_indices.sort(key=lambda idx: len(mapped_labels[idx]) if idx < len(mapped_labels) else 0, reverse=True)
-        
+
         rendered_count = 0
         for idx in neuron_indices:
             docs = mapped_labels[idx] if idx < len(mapped_labels) else []
-            if not docs: continue
-            if rendered_count >= max_total_labels: break
-            shown_docs = docs[:max_labels_per_neuron]
+            if not docs:
+                continue
+            if has_global_cap and rendered_count >= max_total_labels:
+                break
+            if max_labels_per_neuron is None or max_labels_per_neuron <= 0:
+                shown_docs = list(docs)
+            else:
+                shown_docs = docs[:max_labels_per_neuron]
             xc, yc = coords[idx]
             labels_to_render.append((idx, xc, yc, shown_docs))
             rendered_count += len(shown_docs)
@@ -210,14 +219,16 @@ def generate_hexagonal_som_svg(
     svg_parts.append('</defs>')
     
     # 1. Polígonos Hexagonales
+    comp_attr = f' data-comp="{html.escape(component_name, quote=True)}"' if component_name else ""
     svg_parts.append('<g class="hex-cells">')
     for idx, (xc, yc) in enumerate(coords):
         color = cell_colors[idx] if idx < len(cell_colors) else "#4a5568"
         pts = get_hex_points(xc, yc)
         pts_str = " ".join(f"{px:.3f},{py:.3f}" for px, py in pts)
+        val_attr = f' data-val="{float(cell_values[idx]):.4f}"' if (cell_values and idx < len(cell_values)) else ""
         svg_parts.append(
             f'  <polygon points="{pts_str}" fill="{color}" stroke="{cell_stroke_color}" '
-            f'stroke-width="{cell_stroke_width:.4f}" opacity="0.95" data-idx="{idx}" class="som-hex-cell" />'
+            f'stroke-width="{cell_stroke_width:.4f}" opacity="0.95" data-idx="{idx}"{comp_attr}{val_attr} class="som-hex-cell" />'
         )
     svg_parts.append('</g>')
 
@@ -230,6 +241,9 @@ def generate_hexagonal_som_svg(
                 f'stroke="{boundary_stroke_color}" stroke-width="{boundary_stroke_width:.4f}" stroke-linecap="round" />'
             )
         svg_parts.append('</g>')
+
+    base_label_size = 0.48
+    base_label_stroke = 0.12
 
     # 3. Trayectorias Longitudinales Spline (Catmull-Rom)
     if trajectories:
@@ -269,28 +283,30 @@ def generate_hexagonal_som_svg(
                     f'fill="{color}" stroke="{stroke_col}" stroke-width="{stroke_w:.3f}" />'
                 )
                 if labels_list and pt_idx < len(labels_list) and labels_list[pt_idx]:
-                    y_offset = -0.25 if pt_idx % 2 == 0 else 0.35
+                    y_offset = -0.34 if pt_idx % 2 == 0 else 0.44
+                    traj_lbl = html.escape(str(labels_list[pt_idx]))
                     svg_parts.append(
                         f'    <text x="{pt[0]:.3f}" y="{pt[1] + y_offset:.3f}" text-anchor="middle" '
-                        f'fill="#ffffff" stroke="#000000" stroke-width="0.10" paint-order="stroke fill" '
-                        f'font-size="0.34" font-weight="900" font-family="system-ui, sans-serif">{labels_list[pt_idx]}</text>'
+                        f'fill="#ffffff" stroke="#000000" stroke-width="{base_label_stroke:.2f}" paint-order="stroke fill" '
+                        f'font-size="{base_label_size:.2f}" font-weight="900" font-family="system-ui, -apple-system, sans-serif" '
+                        f'class="traj-label" data-base-size="{base_label_size:.2f}" data-base-stroke="{base_label_stroke:.2f}">{traj_lbl}</text>'
                     )
             svg_parts.append('  </g>')
         svg_parts.append('</g>')
 
-    # 4. Etiquetas de Documentos/Entidades Mapeadas (con tamaño base aumentado y data-base-size para escalado)
+    # 4. Etiquetas de Documentos/Entidades Mapeadas (mismo tamaño base que trayectorias y data-base-size para escalado)
     if labels_to_render:
         svg_parts.append('<g class="cell-labels" pointer-events="none">')
-        base_label_size = 0.48
         for idx, xc, yc, docs in labels_to_render:
             for l_idx, doc in enumerate(docs):
                 offset_y = (l_idx - (len(docs) - 1) / 2.0) * 0.50
-                clean_name = str(doc)[:16] + ("..." if len(str(doc)) > 16 else "")
+                raw_name = str(doc)
+                clean_name = html.escape(raw_name[:18] + ("..." if len(raw_name) > 18 else ""))
                 svg_parts.append(
                     f'  <text x="{xc:.3f}" y="{yc + offset_y:.3f}" text-anchor="middle" dominant-baseline="middle" '
-                    f'fill="#ffffff" stroke="#050508" stroke-width="0.12" paint-order="stroke fill" '
+                    f'fill="#ffffff" stroke="#050508" stroke-width="{base_label_stroke:.2f}" paint-order="stroke fill" '
                     f'font-size="{base_label_size:.2f}" font-weight="900" font-family="system-ui, -apple-system, sans-serif" '
-                    f'data-base-size="{base_label_size:.2f}">{clean_name}</text>'
+                    f'class="entity-label" data-base-size="{base_label_size:.2f}" data-base-stroke="{base_label_stroke:.2f}">{clean_name}</text>'
                 )
         svg_parts.append('</g>')
 
@@ -298,7 +314,8 @@ def generate_hexagonal_som_svg(
     if cluster_centroids:
         svg_parts.append('<g class="cluster-badges" pointer-events="none">')
         for cid, (cx, cy) in cluster_centroids.items():
-            name = cluster_labels.get(cid, f"CLUSTER {cid}") if cluster_labels else f"CLUSTER {cid}"
+            raw_cname = (cluster_labels.get(cid) or cluster_labels.get(str(cid))) if isinstance(cluster_labels, dict) else None
+            name = html.escape(str(raw_cname or f"CLUSTER {cid}"))
             svg_parts.append(
                 f'  <text x="{cx:.3f}" y="{cy:.3f}" text-anchor="middle" dominant-baseline="middle" '
                 f'fill="#ffffff" stroke="#000000" stroke-width="0.22" paint-order="stroke fill" '
@@ -419,7 +436,8 @@ def render_knomap_som_dashboard(
     som_state: Dict[str, Any],
     output_path: str,
     title: str = "KnoMap SOM Intelligence Dashboard",
-    max_labels_per_neuron: int = 2,
+    max_labels_per_neuron: Optional[int] = 1,
+    max_total_labels: Optional[int] = None,
     selected_trajectories: Optional[List[Dict[str, Any]]] = None
 ) -> Dict[str, Any]:
     """
@@ -429,15 +447,19 @@ def render_knomap_som_dashboard(
     2. Sección Intermedia: INDIVIDUAL VARIABLE COMPONENT MAPS (MALLA HEXAGONAL)
     3. Sección Inferior: CLUSTER PROFILE RADARS (un gráfico radar dedicado por cada cluster)
     """
-    rows = som_state.get("rows", som_state.get("config", {}).get("rows", 10))
-    cols = som_state.get("cols", som_state.get("config", {}).get("cols", 12))
+    hp = som_state.get("hyperparameters") or {}
+    cfg = som_state.get("config") or {}
+    rows = int(som_state.get("rows") or cfg.get("rows") or hp.get("rows") or 10)
+    cols = int(som_state.get("cols") or cfg.get("cols") or hp.get("cols") or 12)
     total_neurons = rows * cols
     
     weights = som_state.get("weights", [])
-    umatrix = som_state.get("umatrix", [])
+    umatrix = som_state.get("umatrix") or som_state.get("uMatrix") or som_state.get("u_matrix") or []
     clustering = som_state.get("clustering", [])
     frequencies = som_state.get("frequencies", [])
-    mapped_labels = som_state.get("mapped_labels", [])
+    mapped_labels = som_state.get("mapped_labels")
+    if mapped_labels is None:
+        mapped_labels = som_state.get("mappedLabels", [])
     indicators = som_state.get("indicators", [f"Var {i+1}" for i in range(len(weights[0]) if weights else 5)])
     trajectories = selected_trajectories or som_state.get("trajectories", [])
 
@@ -448,10 +470,11 @@ def render_knomap_som_dashboard(
         cols=cols,
         cell_colors=cluster_colors,
         clustering=clustering,
-        cluster_labels=som_state.get("cluster_names"),
+        cluster_labels=som_state.get("cluster_names") or som_state.get("clusterNames"),
         mapped_labels=mapped_labels,
         trajectories=trajectories,
         max_labels_per_neuron=max_labels_per_neuron,
+        max_total_labels=max_total_labels,
         show_cluster_labels=True,
         show_boundaries=True,
         svg_id="svg-cluster-map"
@@ -478,7 +501,9 @@ def render_knomap_som_dashboard(
             cell_stroke_width=0.015,
             boundary_stroke_color="rgba(0,0,0,0.75)",
             boundary_stroke_width=0.045,
-            svg_id=f"svg-comp-{f_idx}"
+            svg_id=f"svg-comp-{f_idx}",
+            cell_values=comp_values,
+            component_name=ind_name.upper(),
         )
         val_range = max_v - min_v if max_v > min_v else 1.0
         norm_mean = (mean_v - min_v) / val_range
@@ -510,14 +535,14 @@ def render_knomap_som_dashboard(
     baseline_norm = (0.15 + 0.80 * (global_mean_raw - ind_mins) / ranges).tolist()
 
     radar_cluster_cards = []
-    cluster_names_map = som_state.get("cluster_names", {})
+    cluster_names_map = som_state.get("cluster_names") or som_state.get("clusterNames") or {}
 
     for cid in unique_clusters:
         c_idxs = [i for i, c in enumerate(clustering) if c == cid]
         if not c_idxs: continue
         
         c_color = get_cluster_color(cid)
-        c_name = cluster_names_map.get(cid, f"CLUSTER {cid}")
+        c_name = cluster_names_map.get(cid) or cluster_names_map.get(str(cid)) or f"CLUSTER {cid}"
         
         # Centroide del cluster
         centroid_raw = weights_np[c_idxs].mean(axis=0)
@@ -547,10 +572,24 @@ def render_knomap_som_dashboard(
             "color": c_color,
             "neuron_count": len(c_idxs),
             "entity_count": len(cluster_entities),
-            "entities_sample": cluster_entities[:12],
+            "entities_all": cluster_entities,
             "centroid_metrics": list(zip(indicators, centroid_raw.tolist())),
             "svg": radar_svg
         })
+
+    # Mapa ligero para tooltip interactivo de cada hexágono
+    tooltip_neurons_payload = {
+        "rows": rows,
+        "cols": cols,
+        "clustering": clustering,
+        "clusterNames": {str(k): str(v) for k, v in (cluster_names_map or {}).items()},
+        "entitiesByNeuron": {
+            str(idx): docs
+            for idx, docs in enumerate(mapped_labels or [])
+            if docs
+        },
+    }
+    tooltip_json_js = json.dumps(tooltip_neurons_payload, ensure_ascii=False).replace("</", "<\\/")
 
     traj_buttons_html = ""
     if trajectories:
@@ -1017,6 +1056,18 @@ def render_knomap_som_dashboard(
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
+      max-height: 120px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }}
+    .som-hex-cell {{
+      cursor: pointer;
+      transition: opacity 0.12s ease;
+    }}
+    .som-hex-cell:hover {{
+      stroke: #38bdf8;
+      stroke-width: 0.11;
+      opacity: 1;
     }}
     .entity-tag {{
       background: #1e293b;
@@ -1046,16 +1097,40 @@ def render_knomap_som_dashboard(
     #som-tooltip {{
       position: fixed;
       display: none;
-      background: rgba(15, 23, 42, 0.95);
+      max-width: 340px;
+      max-height: 280px;
+      overflow-y: auto;
+      background: rgba(15, 23, 42, 0.96);
       border: 1px solid #38bdf8;
       color: #fff;
-      padding: 8px 12px;
-      border-radius: 6px;
+      padding: 9px 12px;
+      border-radius: 8px;
       font-size: 11px;
+      line-height: 1.4;
       pointer-events: none;
       z-index: 1000;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.6);
+      box-shadow: 0 8px 20px rgba(0,0,0,0.65);
       backdrop-filter: blur(8px);
+    }}
+    .tt-header {{
+      font-weight: 800;
+      color: #38bdf8;
+      margin-bottom: 4px;
+      font-family: 'JetBrains Mono', monospace;
+    }}
+    .tt-sub {{
+      color: #cbd5e1;
+      font-size: 10.5px;
+      margin-bottom: 5px;
+    }}
+    .tt-list {{
+      margin: 0;
+      padding-left: 15px;
+      color: #f8fafc;
+    }}
+    .tt-empty {{
+      color: #94a3b8;
+      font-style: italic;
     }}
   </style>
 </head>
@@ -1165,9 +1240,9 @@ def render_knomap_som_dashboard(
         {rc["svg"]}
       </div>
       <div class="radar-entities-box">
-        <div class="entities-title">Unidades Representativas del Cluster:</div>
+        <div class="entities-title">Unidades del Cluster ({rc["entity_count"]}):</div>
         <div class="entity-tag-list">
-          {''.join(f'<span class="entity-tag">{ent}</span>' for ent in rc["entities_sample"])}
+          {''.join(f'<span class="entity-tag">{html.escape(str(ent))}</span>' for ent in rc["entities_all"])}
         </div>
       </div>
     </div>
@@ -1186,12 +1261,13 @@ def render_knomap_som_dashboard(
       const pct = Math.round(currentFontScale * 100);
       document.getElementById('font-scale-indicator').textContent = pct + '%';
       
-      const texts = document.querySelectorAll('.cell-labels text');
+      const texts = document.querySelectorAll('.cell-labels text, .traj-label');
       texts.forEach(t => {{
         const base = parseFloat(t.getAttribute('data-base-size') || '0.48');
+        const baseStroke = parseFloat(t.getAttribute('data-base-stroke') || '0.12');
         const newSize = (base * currentFontScale).toFixed(3);
         t.setAttribute('font-size', newSize);
-        const newStroke = (0.12 * currentFontScale).toFixed(3);
+        const newStroke = (baseStroke * currentFontScale).toFixed(3);
         t.setAttribute('stroke-width', newStroke);
       }});
     }}
@@ -1230,6 +1306,97 @@ def render_knomap_som_dashboard(
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     }}
+
+    (function initSomTooltips() {{
+      const somMeta = {tooltip_json_js};
+      const tooltip = document.getElementById('som-tooltip');
+      if (!tooltip || !somMeta) return;
+
+      function positionTooltip(e) {{
+        const pad = 14;
+        let left = e.clientX + pad;
+        let top = e.clientY + pad;
+        const rect = tooltip.getBoundingClientRect();
+        if (left + rect.width > window.innerWidth - 10) {{
+          left = Math.max(10, e.clientX - rect.width - pad);
+        }}
+        if (top + rect.height > window.innerHeight - 10) {{
+          top = Math.max(10, e.clientY - rect.height - pad);
+        }}
+        tooltip.style.left = left + 'px';
+        tooltip.style.top = top + 'px';
+      }}
+
+      function renderTooltipContent(cell) {{
+        const idx = parseInt(cell.getAttribute('data-idx'), 10);
+        if (Number.isNaN(idx)) return;
+        const cols = somMeta.cols || 1;
+        const r = Math.floor(idx / cols);
+        const c = idx % cols;
+        const cid = (somMeta.clustering && idx < somMeta.clustering.length) ? somMeta.clustering[idx] : null;
+        const cname = (cid !== null && cid !== undefined)
+          ? ((somMeta.clusterNames && somMeta.clusterNames[String(cid)]) || ('CLUSTER ' + cid))
+          : 'N/A';
+        const compName = cell.getAttribute('data-comp');
+        const compVal = cell.getAttribute('data-val');
+        const entities = (somMeta.entitiesByNeuron && somMeta.entitiesByNeuron[String(idx)]) || [];
+
+        tooltip.textContent = '';
+        const hdr = document.createElement('div');
+        hdr.className = 'tt-header';
+        hdr.textContent = `Neurona (${{r}}, ${{c}}) · ${{cname}}`;
+        tooltip.appendChild(hdr);
+
+        if (compName && compVal !== null) {{
+          const sub = document.createElement('div');
+          sub.className = 'tt-sub';
+          sub.textContent = `${{compName}}: ${{compVal}}`;
+          tooltip.appendChild(sub);
+        }}
+
+        if (entities.length > 0) {{
+          const subCount = document.createElement('div');
+          subCount.className = 'tt-sub';
+          subCount.textContent = `Entidades mapeadas (${{entities.length}}):`;
+          tooltip.appendChild(subCount);
+
+          const ul = document.createElement('ul');
+          ul.className = 'tt-list';
+          entities.forEach(ent => {{
+            const li = document.createElement('li');
+            li.textContent = String(ent);
+            ul.appendChild(li);
+          }});
+          tooltip.appendChild(ul);
+        }} else {{
+          const empty = document.createElement('div');
+          empty.className = 'tt-empty';
+          empty.textContent = 'Neurona sin entidades mapeadas (nodo interpolador)';
+          tooltip.appendChild(empty);
+        }}
+      }}
+
+      document.addEventListener('mouseover', (e) => {{
+        const cell = e.target && e.target.closest ? e.target.closest('.som-hex-cell') : null;
+        if (!cell) return;
+        renderTooltipContent(cell);
+        tooltip.style.display = 'block';
+        positionTooltip(e);
+      }});
+
+      document.addEventListener('mousemove', (e) => {{
+        if (tooltip.style.display === 'block') {{
+          positionTooltip(e);
+        }}
+      }});
+
+      document.addEventListener('mouseout', (e) => {{
+        const cell = e.target && e.target.closest ? e.target.closest('.som-hex-cell') : null;
+        if (cell) {{
+          tooltip.style.display = 'none';
+        }}
+      }});
+    }})();
   </script>
 </body>
 </html>
@@ -1256,7 +1423,8 @@ def knomap_render_som_dashboard(
     som_state_path: str,
     output_path: str,
     title: str = "KnoMap SOM Intelligence Dashboard",
-    max_labels_per_neuron: int = 2
+    max_labels_per_neuron: Optional[int] = 1,
+    max_total_labels: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
     Herramienta MCP para generar el Dashboard SOM interactivo con estética y geometría nativa de KnoMap.
@@ -1265,7 +1433,8 @@ def knomap_render_som_dashboard(
         som_state_path: Ruta al archivo JSON con el estado del SOM entrenado (debe contener weights, umatrix, clustering, etc.).
         output_path: Ruta del artefacto HTML de salida.
         title: Título descriptivo para la cabecera del dashboard.
-        max_labels_per_neuron: Máximo de etiquetas de texto dibujadas por hexágono para legibilidad.
+        max_labels_per_neuron: Máximo de etiquetas de texto dibujadas por hexágono (1 por defecto; 0 o None = todas).
+        max_total_labels: Tope global de etiquetas en el SVG (None o <= 0 = sin límite, muestra todas las neuronas ocupadas).
     """
     try:
         with open(som_state_path, "r", encoding="utf-8") as f:
@@ -1274,7 +1443,8 @@ def knomap_render_som_dashboard(
             som_state=som_state,
             output_path=output_path,
             title=title,
-            max_labels_per_neuron=max_labels_per_neuron
+            max_labels_per_neuron=max_labels_per_neuron,
+            max_total_labels=max_total_labels,
         )
     except Exception as e:
         import traceback

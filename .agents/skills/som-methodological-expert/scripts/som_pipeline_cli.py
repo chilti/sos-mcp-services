@@ -517,6 +517,8 @@ def main():
     parser.add_argument("--png-umatrix-es", default="./reports/som_umatrix_es.png", help="Spanish publication U-Matrix PNG path (300 DPI)")
     parser.add_argument("--png-umatrix-en", default="./reports/som_umatrix_en.png", help="English publication U-Matrix PNG path (300 DPI)")
     parser.add_argument("--dpi", type=int, default=300, help="DPI resolution for publication figures (default: 300)")
+    parser.add_argument("--max-labels-per-neuron", type=int, default=1, help="Max entity labels drawn per neuron in HTML dashboard (default: 1; 0 = all)")
+    parser.add_argument("--max-total-labels", type=int, default=0, help="Global cap on HTML SVG entity labels (default: 0 = unlimited / all occupied neurons)")
     parser.add_argument("--lang", choices=["en", "es"], default="en", help="Language for console output and default labels (default: en)")
 
     args = parser.parse_args()
@@ -779,7 +781,13 @@ def main():
     # Render HTML Dashboard
     html_out_abs = str(Path(args.html_out).resolve())
     Path(html_out_abs).parent.mkdir(parents=True, exist_ok=True)
-    render_knomap_som_dashboard(som_state=som_state, output_path=html_out_abs, title=args.title)
+    render_knomap_som_dashboard(
+        som_state=som_state,
+        output_path=html_out_abs,
+        title=args.title,
+        max_labels_per_neuron=args.max_labels_per_neuron,
+        max_total_labels=(args.max_total_labels if args.max_total_labels > 0 else None),
+    )
 
     # Generate Static Figures for Scientific Publication (300 DPI, EN and ES)
     clusters_es_abs = str(Path(args.png_clusters_es).resolve())
